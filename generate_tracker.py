@@ -295,18 +295,21 @@ def build_tracker_workbook(config=None, transactions=None):
     settings_cols = [
         ("A", "Expense Category", 34),
         ("B", "Monthly Budget (₹)", 20),
-        ("C", "Payment Modes & Accounts", 32),
-        ("D", "Configuration Key", 24),
-        ("E", "Value", 22),
-        ("F", "Payment Category", 20)
+        ("C", "", 4),
+        ("D", "Payment Modes & Accounts", 32),
+        ("E", "Payment Category", 20),
+        ("F", "", 4),
+        ("G", "Configuration Key", 24),
+        ("H", "Value", 24)
     ]
     for col, title, width in settings_cols:
-        c = ws_settings[f"{col}1"]
-        c.value = title
-        c.font = font_th
-        c.fill = fill_subnav
-        c.alignment = Alignment(horizontal="center", vertical="center")
         ws_settings.column_dimensions[col].width = width
+        if title:
+            c = ws_settings[f"{col}1"]
+            c.value = title
+            c.font = font_th
+            c.fill = fill_subnav
+            c.alignment = Alignment(horizontal="center", vertical="center")
     ws_settings.row_dimensions[1].height = 28
 
     for idx, (cat, bud) in enumerate(user_budget_categories, start=2):
@@ -340,21 +343,21 @@ def build_tracker_workbook(config=None, transactions=None):
 
     # Payment Modes & Accounts (starts row 2) with 3 Categories: Bank Account, Credit, Wallet
     for idx, acc in enumerate(user_payment_sources, start=2):
-        c = ws_settings[f"C{idx}"]
+        c = ws_settings[f"D{idx}"]
         c.value = acc
         c.font = font_td
         c.alignment = Alignment(horizontal="left", vertical="center", indent=1)
         c.border = card_border
         c.fill = fill_row_a if idx % 2 == 0 else fill_row_b
 
-        # Column F: Payment Category
+        # Column E: Payment Category
         p_cat = "Bank Account" if "🏦" in acc else "Credit" if "💳" in acc else "Wallet"
-        f_cell = ws_settings[f"F{idx}"]
-        f_cell.value = p_cat
-        f_cell.font = font_td_bold
-        f_cell.border = card_border
-        f_cell.alignment = Alignment(horizontal="center", vertical="center")
-        f_cell.fill = fill_row_a if idx % 2 == 0 else fill_row_b
+        e_cell = ws_settings[f"E{idx}"]
+        e_cell.value = p_cat
+        e_cell.font = font_td_bold
+        e_cell.border = card_border
+        e_cell.alignment = Alignment(horizontal="center", vertical="center")
+        e_cell.fill = fill_row_a if idx % 2 == 0 else fill_row_b
 
     cur_code = profile.get("currency_code", "INR")
     cur_sym = profile.get("currency_symbol", "₹")
@@ -366,17 +369,17 @@ def build_tracker_workbook(config=None, transactions=None):
         ("Tracking Mode", "Pure Expense Tracking")
     ]
     for idx, (k, v) in enumerate(config_items, start=2):
-        ws_settings[f"D{idx}"] = k
-        ws_settings[f"D{idx}"].font = font_td_bold
-        ws_settings[f"D{idx}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
-        ws_settings[f"D{idx}"].border = card_border
-        ws_settings[f"D{idx}"].fill = fill_row_a if idx % 2 == 0 else fill_row_b
+        ws_settings[f"G{idx}"] = k
+        ws_settings[f"G{idx}"].font = font_td_bold
+        ws_settings[f"G{idx}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        ws_settings[f"G{idx}"].border = card_border
+        ws_settings[f"G{idx}"].fill = fill_row_a if idx % 2 == 0 else fill_row_b
 
-        ws_settings[f"E{idx}"] = v
-        ws_settings[f"E{idx}"].font = font_td
-        ws_settings[f"E{idx}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
-        ws_settings[f"E{idx}"].border = card_border
-        ws_settings[f"E{idx}"].fill = fill_row_a if idx % 2 == 0 else fill_row_b
+        ws_settings[f"H{idx}"] = v
+        ws_settings[f"H{idx}"].font = font_td
+        ws_settings[f"H{idx}"].alignment = Alignment(horizontal="center", vertical="center")
+        ws_settings[f"H{idx}"].border = card_border
+        ws_settings[f"H{idx}"].fill = fill_row_a if idx % 2 == 0 else fill_row_b
 
     # =========================================================================
     # TAB: Raw_Expenses (Row 1 = Headers; Preserves all user transactions)
@@ -414,7 +417,7 @@ def build_tracker_workbook(config=None, transactions=None):
     cat_dv.add("D2:D2000")
 
     pay_last_row = len(user_payment_sources) + 1
-    pay_dv = DataValidation(type="list", formula1=f"=Settings_and_Categories!$C$2:$C${pay_last_row}", allow_blank=True)
+    pay_dv = DataValidation(type="list", formula1=f"=Settings_and_Categories!$D$2:$D${pay_last_row}", allow_blank=True)
     pay_dv.error = "Select a valid payment account from the dropdown"
     pay_dv.errorTitle = "Invalid Payment Mode"
     pay_dv.prompt = "Choose bank, card, or wallet"

@@ -45,15 +45,11 @@ const EXPENSO_CONFIG = {
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
   ui.createMenu('💳 Expenso')
-    .addItem('1. 📱 Open Bespoke FinTech Web App', 'showWebAppDeploymentInstructions')
+    .addItem('1. 📱 Open Mobile Web App', 'showWebAppDeploymentInstructions')
     .addItem('2. 🔄 Sync Transactions to Drive Vault Now', 'syncDailyTransactionsToDriveVault')
-    .addItem('3. 💳 Record Credit Card Bill Payment', 'showCreditCardPaymentDialog')
-    .addItem('4. ⏰ Enable Daily 11:00 PM Drive Vault Sync', 'setupDailyVaultSyncTrigger')
-    .addItem('5. 📅 Set Monthly Credit Card Reminders (Calendar)', 'scheduleCreditCardReminders')
-    .addItem('6. ⏰ Enable Auto-Reminders on 1st of Every Month', 'setupMonthlyCalendarTrigger')
-    .addItem('7. ⚡ Enable ALL Triggers (Daily Vault + Monthly Reminders)', 'setupAllAutomatedTriggers')
-    .addItem('8. 🔄 Rebuild Sheet from Drive JSONL Vault', 'rebuildSheetFromVault')
-    .addItem('9. 🔄 Fix & Align Formulas (Month_Year)', 'fixMonthYearAlignment')
+    .addItem('3. 📅 Set Monthly Credit Card Reminders (Calendar)', 'scheduleCreditCardReminders')
+    .addItem('4. ⚡ Enable Automated Triggers (Daily Sync + Monthly Reminders)', 'setupAllAutomatedTriggers')
+    .addItem('5. 🔄 Rebuild Sheet from Drive Vault', 'rebuildSheetFromVault')
     .addToUi();
 }
 
@@ -1775,6 +1771,22 @@ function getFintechAppHtml() {
         <button type="button" onclick="selectCategory(this, '💳 Credit Card Bill Settlement')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-bold text-center truncate text-emerald-300 col-span-2 bg-emerald-950/40 border border-emerald-500/40 hover:bg-emerald-900/50">🔄 💳 Settle Credit Card Bill (From Bank)</button>
       </div>
       <input type="hidden" id="selectedCategory" value="">
+
+      <!-- Credit Card Bill Settlement Sub-Panel (shown when Credit Card Bill Settlement is selected) -->
+      <div id="ccSettlementPanel" class="hidden mt-3 pt-3 border-t border-emerald-500/30 space-y-2.5 bg-emerald-950/20 rounded-xl p-3">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">💳 Select Credit Card to Settle</span>
+          <span class="text-[10px] text-slate-400">Paid from selected Bank</span>
+        </div>
+        <div id="ccSettlementChips" class="grid grid-cols-1 gap-1.5"></div>
+        <input type="hidden" id="selectedSettlementCard" value="">
+
+        <label class="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+          <input type="checkbox" id="payFullBillCheckbox" onchange="toggleFullBillAmount()" class="w-4 h-4 rounded accent-emerald-500 cursor-pointer">
+          <span class="text-xs font-semibold text-slate-200">Pay Full Outstanding Balance</span>
+          <span id="fullBillPreview" class="text-[11px] font-bold text-emerald-400 ml-auto"></span>
+        </label>
+      </div>
     </div>
 
     <!-- 5. DESCRIPTION INPUT -->
@@ -2735,7 +2747,63 @@ function getFintechAppHtml() {
       btn.classList.add('chip-selected');
       btn.classList.remove('text-slate-300');
       document.getElementById('selectedCategory').value = cat;
+
+      var ccPanel = document.getElementById('ccSettlementPanel');
+      if (cat === '💳 Credit Card Bill Settlement') {
+        ccPanel.classList.remove('hidden');
+        renderSettlementCards();
+      } else {
+        ccPanel.classList.add('hidden');
+        document.getElementById('selectedSettlementCard').value = '';
+        document.getElementById('payFullBillCheckbox').checked = false;
+      }
       if (navigator.vibrate) navigator.vibrate(10);
+    }
+
+    function renderSettlementCards() {
+      var container = document.getElementById('ccSettlementChips');
+      var cards = (typeof paymentAccounts !== 'undefined' && paymentAccounts.credit) ? paymentAccounts.credit : [];
+      if (cards.length === 0) {
+        container.innerHTML = '<div class="text-xs text-slate-400 italic py-1">No credit cards configured.</div>';
+        return;
+      }
+      var selected = document.getElementById('selectedSettlementCard').value || cards[0];
+      document.getElementById('selectedSettlementCard').value = selected;
+      container.innerHTML = cards.map(function(cardName) {
+        var isSel = cardName === selected;
+        var cls = isSel
+          ? 'chip-selected py-2 px-3 rounded-xl text-xs font-bold text-left flex items-center justify-between'
+          : 'chip-btn py-2 px-3 rounded-xl text-xs font-medium text-left text-slate-300 flex items-center justify-between';
+        var escaped = cardName.replace(/'/g, "\\'");
+        return '<button type="button" onclick="selectSettlementCard(\'' + escaped + '\')" class="' + cls + '"><span>' + cardName + '</span></button>';
+      }).join('');
+      toggleFullBillAmount();
+    }
+
+    function selectSettlementCard(cardName) {
+      document.getElementById('selectedSettlementCard').value = cardName;
+      var descInput = document.getElementById('description');
+      if (!descInput.value || descInput.value.indexOf('Credit card bill payment for') === 0) {
+        descInput.value = 'Credit card bill payment for ' + cardName;
+      }
+      renderSettlementCards();
+    }
+
+    function toggleFullBillAmount() {
+      var cb = document.getElementById('payFullBillCheckbox');
+      var cardName = document.getElementById('selectedSettlementCard').value;
+      var preview = document.getElementById('fullBillPreview');
+      var meta = (typeof cardsMetadata !== 'undefined' && cardsMetadata[cardName]) ? cardsMetadata[cardName] : null;
+      var bal = meta && meta.current_spend ? Number(meta.current_spend) : 0;
+      if (bal > 0) {
+        preview.textContent = '₹' + bal.toLocaleString('en-IN');
+      } else {
+        preview.textContent = '';
+      }
+      if (cb.checked && bal > 0) {
+        document.getElementById('amount').value = bal;
+        clearCardError('amountCard');
+      }
     }
 
     function handleFormSubmit(e) {
