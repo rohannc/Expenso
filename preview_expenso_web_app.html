@@ -17,6 +17,10 @@
     .chip-btn:active { transform: scale(0.96); }
     .chip-selected { background: #059669 !important; border-color: #10b981 !important; color: #ffffff !important; box-shadow: 0 0 15px rgba(16, 185, 129, 0.4); }
     .account-selected { background: #2563eb !important; border-color: #3b82f6 !important; color: #ffffff !important; box-shadow: 0 0 15px rgba(59, 130, 246, 0.4); }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.7); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(16, 185, 129, 0.6); }
     
     /* 2D Liquid Glass Calendar */
     .cal-cell {
@@ -522,8 +526,23 @@
         </button>
       </div>
 
-      <!-- Bank & Card Accounts Selection Grid (Visible when mode is Bank or default) -->
-      <div id="bankAccountsContainer" class="space-y-2">
+      <!-- Dedicated Full-Row Mode: Settle Credit Card Bill -->
+      <button type="button" id="modeCCSettleBtn" onclick="setPaymentMode('cc_settle')" class="w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 bg-[#101726] hover:text-white border border-slate-700/60">
+        <span>💳</span><span>Settle Credit Card Bill</span>
+      </button>
+
+      <!-- Credit Card Bill Settlement Card Picker (Visible when mode is cc_settle) -->
+      <div id="ccSettleContainer" class="hidden space-y-2 p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/30">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">1. Select Credit Card to Settle</span>
+          <span class="text-[10px] text-slate-400">Amount auto-locked</span>
+        </div>
+        <div id="ccSettleChips" class="grid grid-cols-1 gap-1.5"></div>
+        <input type="hidden" id="selectedSettleCC" value="">
+      </div>
+
+      <!-- Bank & Card Accounts Selection Grid (Hidden by default until Bank & Cards or Settle CC is selected) -->
+      <div id="bankAccountsContainer" class="hidden space-y-2">
         <div class="flex items-center justify-between px-1">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
             <span>Debited Account / Card</span>
@@ -565,9 +584,9 @@
           </div>
           <div class="text-[9.5px] text-slate-300 pt-0.5 flex items-center justify-between">
             <span>📅 Bill: <b id="cardBadgeStmtDay" class="text-white">15th</b> • Due: <b id="cardBadgeDueDay" class="text-white">5th</b></span>
-            <span class="text-emerald-400 font-bold">⚡ Option 1: Pay by <span id="cardBadgeMidCycle">12th</span></span>
+            <span id="cardBadgeOption1Span" class="text-emerald-400 font-bold">⚡ Option 1: Pay by <span id="cardBadgeMidCycle">12th</span></span>
           </div>
-          <div class="text-[9px] text-indigo-300 bg-indigo-950/40 p-1.5 rounded-lg border border-indigo-500/20">
+          <div id="cardBadgeOption2Box" class="text-[9px] text-indigo-300 bg-indigo-950/40 p-1.5 rounded-lg border border-indigo-500/20">
             <span>💡 <b>Option 2 (Single Pay)</b>: If balance > 15%, pay 3d before statement; otherwise pay on due date to maximize interest-free liquidity.</span>
           </div>
         </div>
@@ -598,7 +617,6 @@
         <button type="button" onclick="selectCategory(this, '🛍️ Shopping & Apparel')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">🛍️ Shopping & Apparel</button>
         <button type="button" onclick="selectCategory(this, '📈 Investments & Savings')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">📈 Investments & Savings</button>
         <button type="button" onclick="selectCategory(this, '📦 Miscellaneous')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">📦 Miscellaneous</button>
-        <button type="button" onclick="selectCategory(this, '💳 Credit Card Bill Settlement')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-bold text-center truncate text-emerald-300 col-span-2 bg-emerald-950/40 border border-emerald-500/40 hover:bg-emerald-900/50">🔄 💳 Settle Credit Card Bill (From Bank)</button>
       </div>
       <input type="hidden" id="selectedCategory" value="">
     </div>
@@ -812,15 +830,20 @@
     function renderAccountChips() {
       const container = document.getElementById('accountGroup');
       if (!container) return;
+      const mode = document.getElementById('selectedPaymentMode') ? document.getElementById('selectedPaymentMode').value : 'bank';
+      const visibleAccounts = (mode === 'cc_settle')
+        ? paymentAccounts.filter(acc => !acc.startsWith('💳') && !acc.startsWith('💵') && !acc.startsWith('📱'))
+        : paymentAccounts;
+
       const countBadge = document.getElementById('accountCountBadge');
-      if (countBadge) countBadge.innerText = paymentAccounts.length;
+      if (countBadge) countBadge.innerText = visibleAccounts.length;
 
       const currentSelected = document.getElementById('selectedAccount').value;
       container.innerHTML = '';
 
-      const isOddTotal = (paymentAccounts.length % 2 !== 0);
+      const isOddTotal = (visibleAccounts.length % 2 !== 0);
 
-      paymentAccounts.forEach((acc, index) => {
+      visibleAccounts.forEach((acc, index) => {
         const isSelected = (acc === currentSelected);
         const isLastOdd = isOddTotal && (index === paymentAccounts.length - 1);
         const chipWrapper = document.createElement('div');
@@ -830,7 +853,7 @@
         btn.type = 'button';
         const isCard = acc.startsWith('💳');
         const displayIcon = isCard ? '💳' : (acc.startsWith('🏦') ? '🏦' : '💳');
-        const cleanLabel = acc.replace(/^[🏦💳]\s*/, '');
+        const cleanLabel = acc.replace(/^[🏦💳💵📱]\s*/u, '');
 
         let btnClass = 'chip-btn py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-2 w-full transition-all ';
         if (isSelected) {
@@ -1034,7 +1057,10 @@
       savePaymentAccounts();
       closeAddAccountModal();
 
-      setPaymentMode('bank');
+      var currentMode = document.getElementById('selectedPaymentMode') ? document.getElementById('selectedPaymentMode').value : 'bank';
+      if (currentMode !== 'cc_settle') {
+        setPaymentMode('bank');
+      }
       document.getElementById('selectedAccount').value = formattedName;
       renderAccountChips();
       updateSelectedCardBadge(formattedName);
@@ -1214,7 +1240,7 @@
       var dueDay = meta.due_day ?? 5;
       var midCycleDay = Math.max(1, stmtDay - 3);
 
-      var cleanName = acc.replace(/^[💳]\s*/, '');
+      var cleanName = acc.replace(/^[💳]\s*/u, '');
       var nameEl = document.getElementById('cardBadgeName');
       if (nameEl) nameEl.innerText = cleanName;
       var limEl = document.getElementById('cardBadgeLimit');
@@ -1229,6 +1255,12 @@
       if (dueEl) dueEl.innerText = dueDay + 'th';
       var midEl = document.getElementById('cardBadgeMidCycle');
       if (midEl) midEl.innerText = midCycleDay + 'th';
+
+      var opt1El = document.getElementById('cardBadgeOption1Span');
+      var opt2El = document.getElementById('cardBadgeOption2Box');
+      var isOpt2 = meta.payment_strategy && String(meta.payment_strategy).toLowerCase().indexOf('option2') !== -1;
+      if (opt1El) opt1El.style.display = isOpt2 ? 'none' : '';
+      if (opt2El) opt2El.style.display = isOpt2 ? '' : 'none';
 
       badge.classList.remove('hidden');
     }
@@ -1419,32 +1451,71 @@
       clearCardError('accountCard');
       var bankBtn = document.getElementById('modeBankBtn');
       var cashBtn = document.getElementById('modeCashBtn');
+      var ccSettleBtn = document.getElementById('modeCCSettleBtn');
       var bankContainer = document.getElementById('bankAccountsContainer');
       var cashBadge = document.getElementById('cashConfirmedBadge');
+      var ccSettleContainer = document.getElementById('ccSettleContainer');
       var modeInput = document.getElementById('selectedPaymentMode');
       var accountInput = document.getElementById('selectedAccount');
+      var amountInput = document.getElementById('amount');
 
       modeInput.value = mode;
 
       if (mode === 'cash') {
         cashBtn.className = 'py-2 px-3 rounded-lg text-xs font-black flex items-center justify-center gap-2 transition-all bg-emerald-600 text-white shadow-md shadow-emerald-600/40 border border-emerald-500';
         bankBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 hover:text-white border border-transparent';
+        if (ccSettleBtn) ccSettleBtn.className = 'w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 bg-[#101726] hover:text-white border border-slate-700/60';
 
         bankContainer.classList.add('hidden');
+        if (ccSettleContainer) ccSettleContainer.classList.add('hidden');
         cashBadge.classList.remove('hidden');
         accountInput.value = '💵 Cash';
+        amountInput.readOnly = false;
+        amountInput.classList.remove('opacity-75', 'cursor-not-allowed');
         hideSelectedCardBadge();
+        renderAccountChips();
+
+        if (navigator.vibrate) navigator.vibrate(12);
+      } else if (mode === 'cc_settle') {
+        if (ccSettleBtn) ccSettleBtn.className = 'w-full py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all bg-emerald-600 text-white shadow-md shadow-emerald-600/40 border border-emerald-400';
+        bankBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 hover:text-white border border-transparent';
+        cashBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 hover:text-white border border-transparent';
+
+        if (ccSettleContainer) ccSettleContainer.classList.remove('hidden');
+        bankContainer.classList.remove('hidden');
+        cashBadge.classList.add('hidden');
+        amountInput.readOnly = true;
+        amountInput.classList.add('opacity-75', 'cursor-not-allowed');
+
+        document.getElementById('selectedCategory').value = '💳 Credit Card Bill Settlement';
+        clearCardError('categoryCard');
+
+        var manageBtn = document.getElementById('manageAccountsBtn');
+        if (manageBtn && manageBtn.parentElement) manageBtn.parentElement.classList.add('hidden');
+
+        if (accountInput.value === '💵 Cash' || (accountInput.value && accountInput.value.startsWith('💳'))) {
+          accountInput.value = '';
+        }
+        hideSelectedCardBadge();
+        renderCCSettleChips();
         renderAccountChips();
 
         if (navigator.vibrate) navigator.vibrate(12);
       } else if (mode === 'bank') {
         bankBtn.className = 'py-2 px-3 rounded-lg text-xs font-black flex items-center justify-center gap-2 transition-all bg-blue-600 text-white shadow-md shadow-blue-600/40 border border-blue-500';
         cashBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 hover:text-white border border-transparent';
+        if (ccSettleBtn) ccSettleBtn.className = 'w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 bg-[#101726] hover:text-white border border-slate-700/60';
 
         bankContainer.classList.remove('hidden');
+        if (ccSettleContainer) ccSettleContainer.classList.add('hidden');
         cashBadge.classList.add('hidden');
+        amountInput.readOnly = false;
+        amountInput.classList.remove('opacity-75', 'cursor-not-allowed');
 
-        if (accountInput.value === '💵 Cash') {
+        var manageBtn = document.getElementById('manageAccountsBtn');
+        if (manageBtn && manageBtn.parentElement) manageBtn.parentElement.classList.remove('hidden');
+
+        if (accountInput.value === '💵 Cash' || (accountInput.value && accountInput.value.startsWith('💳'))) {
           accountInput.value = '';
           hideSelectedCardBadge();
         } else if (accountInput.value) {
@@ -1454,6 +1525,47 @@
 
         if (navigator.vibrate) navigator.vibrate(10);
       }
+    }
+
+    function renderCCSettleChips() {
+      var container = document.getElementById('ccSettleChips');
+      if (!container) return;
+      var cards = (typeof paymentAccounts !== 'undefined' && Array.isArray(paymentAccounts))
+        ? paymentAccounts.filter(function(acc) { return acc.indexOf('💳') !== -1 || (typeof cardsMetadata !== 'undefined' && cardsMetadata[acc]); })
+        : [];
+      if (cards.length === 0) {
+        container.innerHTML = '<div class="text-xs text-slate-400 italic py-1">No credit cards configured.</div>';
+        return;
+      }
+      var selected = document.getElementById('selectedSettleCC').value;
+      container.innerHTML = cards.map(function(cardName) {
+        var isSel = cardName === selected;
+        var cls = isSel
+          ? 'chip-selected py-2 px-3 rounded-xl text-xs font-bold text-left flex items-center justify-between'
+          : 'chip-btn py-2 px-3 rounded-xl text-xs font-medium text-left text-slate-300 flex items-center justify-between';
+        var escaped = cardName.replace(/'/g, "\\'");
+        var meta = (typeof cardsMetadata !== 'undefined' && cardsMetadata[cardName]) ? cardsMetadata[cardName] : null;
+        var bal = meta && meta.current_spend ? Number(meta.current_spend) : 0;
+        var balText = bal > 0 ? '<span class="text-[11px] font-bold text-emerald-300">₹' + bal.toLocaleString('en-IN') + '</span>' : '';
+        return '<button type="button" onclick="selectSettleCC(\'' + escaped + '\')" class="' + cls + '"><span>' + cardName + '</span>' + balText + '</button>';
+      }).join('');
+    }
+
+    function selectSettleCC(cardName) {
+      document.getElementById('selectedSettleCC').value = cardName;
+      var meta = (typeof cardsMetadata !== 'undefined' && cardsMetadata[cardName]) ? cardsMetadata[cardName] : null;
+      var bal = meta && meta.current_spend ? Number(meta.current_spend) : 0;
+      var amountInput = document.getElementById('amount');
+      amountInput.value = bal > 0 ? bal : '';
+      amountInput.readOnly = true;
+      clearCardError('amountCard');
+
+      var descInput = document.getElementById('description');
+      var cleanCardName = cardName.replace(/^[💳🏦💵📱]\s*/u, '').trim();
+      descInput.value = 'Credit card bill payment for ' + cleanCardName;
+
+      renderCCSettleChips();
+      if (navigator.vibrate) navigator.vibrate(10);
     }
 
     function deselectAll() {
@@ -1498,7 +1610,10 @@
 
     function selectAccount(btn, acc) {
       clearCardError('accountCard');
-      setPaymentMode('bank');
+      var currentMode = document.getElementById('selectedPaymentMode') ? document.getElementById('selectedPaymentMode').value : 'bank';
+      if (currentMode !== 'cc_settle') {
+        setPaymentMode('bank');
+      }
 
       document.getElementById('selectedAccount').value = acc;
       renderAccountChips();

@@ -167,7 +167,7 @@ Expenso protects your financial history through a decoupled, immutable cloud vau
    `Expenso_Drive_Vault/expenso_master_transactions.jsonl`
 2. **1-Click Sheet Rebuilding**:
    If a sheet tab is accidentally modified or deleted:
-   • Click **💳 Expenso > 7. 🔄 Rebuild Sheet from Drive JSONL Vault**.
+   • Click **💳 Expenso > 4. 🔄 Rebuild Sheet from Drive Vault**.
    • Apps Script reads the immutable JSONL file and restores 100% of your transaction history into `Raw_Expenses` with perfect formatting!
 
 ---

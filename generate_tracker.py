@@ -1647,7 +1647,8 @@ def build_tracker_workbook(config=None, transactions=None):
         ("G", "Safe Spend Cap (30%)"),
         ("H", "Optimal Target (15%)"),
         ("I", "Statement Day"),
-        ("J", "Due Day")
+        ("J", "Due Day"),
+        ("K", "Next Due Date")
     ]
     for col, title in headers_z1:
         c = ws_cards[f"{col}5"]
@@ -1665,8 +1666,8 @@ def build_tracker_workbook(config=None, transactions=None):
         ws_cards[f"A{r}"] = "No credit cards configured. Add cards in setup wizard to enable CIBIL CUR optimization."
         ws_cards[f"A{r}"].font = font_tagline
         ws_cards[f"A{r}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
-        ws_cards.merge_cells(f"A{r}:J{r}")
-        for c_i in range(1, 11):
+        ws_cards.merge_cells(f"A{r}:F{r}")
+        for c_i in range(1, 7):
             cell = ws_cards[f"{get_column_letter(c_i)}{r}"]
             cell.border = card_border
             cell.fill = fill_row_a
@@ -1767,7 +1768,18 @@ def build_tracker_workbook(config=None, transactions=None):
             ws_cards[f"J{r}"].font = font_td
             ws_cards[f"J{r}"].alignment = Alignment(horizontal="center", vertical="center")
 
-            for c_i in range(1, 11):
+            strat_raw = str(card.get("payment_strategy", "option1")).lower()
+            is_opt2 = "option2" in strat_raw
+            mid_cycle_day = (stmt_day - 3) if stmt_day > 3 else 28
+            final_pay_day = (due_day - 3) if due_day > 3 else 2
+            target_day = final_pay_day if is_opt2 else mid_cycle_day
+
+            ws_cards[f"K{r}"] = f"=IF(DAY(TODAY())<={target_day}, DATE(YEAR(TODAY()), MONTH(TODAY()), {target_day}), DATE(YEAR(TODAY()), MONTH(TODAY())+1, {target_day}))"
+            ws_cards[f"K{r}"].font = font_td_bold
+            ws_cards[f"K{r}"].number_format = "dd mmm yyyy"
+            ws_cards[f"K{r}"].alignment = Alignment(horizontal="center", vertical="center")
+
+            for c_i in range(1, 12):
                 cell = ws_cards[f"{get_column_letter(c_i)}{r}"]
                 cell.border = card_border
                 cell.fill = card_fill
@@ -1829,131 +1841,9 @@ def build_tracker_workbook(config=None, transactions=None):
     ws_cards.row_dimensions[z1_spacer_row].height = 14
 
     # Zone 2: The 2-Part Payment Strategy
-    z2_title_row = z1_spacer_row + 1
-    ws_cards.merge_cells(f"A{z2_title_row}:J{z2_title_row}")
-    ws_cards[f"A{z2_title_row}"] = "🎯 ZONE 2: THE 2-PART PAYMENT STRATEGY & CYCLE ACTION PLAN (CIBIL SCORE HACK)"
-    ws_cards[f"A{z2_title_row}"].font = font_section
-    ws_cards[f"A{z2_title_row}"].fill = fill_highlight
-    ws_cards[f"A{z2_title_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
-    for c_i in range(1, 11):
-        ws_cards[f"{get_column_letter(c_i)}{z2_title_row}"].border = card_border
-    ws_cards.row_dimensions[z2_title_row].height = 24
-
-    z2_sub_row = z2_title_row + 1
-    ws_cards.merge_cells(f"A{z2_sub_row}:J{z2_sub_row}")
-    ws_cards[f"A{z2_sub_row}"] = '="💡 CIBIL Hack: Banks report balances on Statement Date, NOT Due Date. Pay Part 1 (Mid-Cycle) 3-5 days before statement date to lock reported CUR ≤15%. Pay Part 2 (Full Balance) 3-5 days before due date for zero interest."'
-    ws_cards[f"A{z2_sub_row}"].font = font_kpi_sub
-    ws_cards[f"A{z2_sub_row}"].fill = fill_card
-    ws_cards[f"A{z2_sub_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
-    for c_i in range(1, 11):
-        ws_cards[f"{get_column_letter(c_i)}{z2_sub_row}"].border = card_border
-    ws_cards.row_dimensions[z2_sub_row].height = 24
-
-    z2_th_row = z2_sub_row + 1
-    headers_z2 = [
-        ("A", "Credit Card Name"),
-        ("B", "Live Spends (₹)"),
-        ("C", "Option 1: Mid-Cycle Target (₹)"),
-        ("D", "Option 1: Statement Pre-Pay Date"),
-        ("E", "Option 1: Final Due Date"),
-        ("F", "Option 2: Best Single Pay Date"),
-        ("G", "Option 2: Strategy Rationale & Action"),
-        ("H", "Option 2: 100% Bill Amount (₹)"),
-        ("I", "Calendar Sync"),
-        ("J", "Strategy Status")
-    ]
-    for col, title in headers_z2:
-        c = ws_cards[f"{col}{z2_th_row}"]
-        c.value = title
-        c.font = font_th
-        c.fill = fill_subnav
-        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        c.border = th_border
-    ws_cards.row_dimensions[z2_th_row].height = 28
-
-    z2_start_row = z2_th_row + 1
-    if not configured_cards:
-        r = z2_start_row
-        ws_cards[f"A{r}"] = "No credit cards configured."
-        ws_cards[f"A{r}"].font = font_tagline
-        ws_cards[f"A{r}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
-        ws_cards.merge_cells(f"A{r}:J{r}")
-        for c_i in range(1, 11):
-            cell = ws_cards[f"{get_column_letter(c_i)}{r}"]
-            cell.border = card_border
-            cell.fill = fill_row_a
-        ws_cards.row_dimensions[r].height = 24
-        z2_end_row = r
-    else:
-        for i, card in enumerate(configured_cards):
-            r = z2_start_row + i
-            card_ref_r = z1_start_row + i
-            card_fill = fill_row_a if i % 2 == 0 else fill_row_b
-            stmt_day = card.get("statement_day", 15)
-            due_day = card.get("due_day", 5)
-            mid_cycle_day = (stmt_day - 3) if stmt_day > 3 else 28
-            final_pay_day = (due_day - 3) if due_day > 3 else 2
-
-            ws_cards[f"A{r}"] = card["name"]
-            ws_cards[f"A{r}"].font = font_td_bold
-            ws_cards[f"A{r}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
-
-            ws_cards[f"B{r}"] = f"=C{card_ref_r}"
-            ws_cards[f"B{r}"].font = font_td_bold
-            ws_cards[f"B{r}"].number_format = INR_FORMAT
-            ws_cards[f"B{r}"].alignment = Alignment(horizontal="right", vertical="center")
-
-            # Option 1: 2-Part Payment Strategy (Mid-Cycle Pre-Payment + Due Date Settlement)
-            ws_cards[f"C{r}"] = f"=MAX(0, B{r}-H{card_ref_r})"
-            ws_cards[f"C{r}"].font = font_td_bold
-            ws_cards[f"C{r}"].number_format = INR_FORMAT
-            ws_cards[f"C{r}"].alignment = Alignment(horizontal="right", vertical="center")
-
-            ws_cards[f"D{r}"] = ordinal_day(mid_cycle_day)
-            ws_cards[f"D{r}"].font = font_td
-            ws_cards[f"D{r}"].alignment = Alignment(horizontal="center", vertical="center")
-
-            ws_cards[f"E{r}"] = ordinal_day(final_pay_day)
-            ws_cards[f"E{r}"].font = font_td
-            ws_cards[f"E{r}"].alignment = Alignment(horizontal="center", vertical="center")
-
-            # Option 2: Single-Payment Optimizer (Best Single Date based on CUR)
-            ws_cards[f"F{r}"] = f'=IF(E{card_ref_r}>0.15, "{ordinal_day(mid_cycle_day)} (3d Pre-Statement)", "{ordinal_day(final_pay_day)} (3d Pre-Due Date)")'
-            ws_cards[f"F{r}"].font = font_td_bold
-            ws_cards[f"F{r}"].alignment = Alignment(horizontal="center", vertical="center")
-
-            ws_cards[f"G{r}"] = f'=IF(E{card_ref_r}>0.15, "CUR > 15%: Pay 100% early to report ₹0 to CIBIL & boost score", "CUR <= 15%: Safe utilization; pay on due date to maximize liquidity & interest")'
-            ws_cards[f"G{r}"].font = font_tagline
-            ws_cards[f"G{r}"].alignment = Alignment(horizontal="left", vertical="center", indent=1, wrap_text=True)
-
-            ws_cards[f"H{r}"] = f"=B{r}"
-            ws_cards[f"H{r}"].font = font_td_bold
-            ws_cards[f"H{r}"].number_format = INR_FORMAT
-            ws_cards[f"H{r}"].alignment = Alignment(horizontal="right", vertical="center")
-
-            ws_cards[f"I{r}"] = "🔔 Auto-set on 1st"
-            ws_cards[f"I{r}"].font = font_td
-            ws_cards[f"I{r}"].alignment = Alignment(horizontal="center", vertical="center")
-
-            ws_cards[f"J{r}"] = f'=IF(B{r}=0, "⚪ No Spends", IF(E{card_ref_r}<=0.15, "🟢 Safe (Single Pay on Due Date)", "⚡ High CUR (Single Pay Pre-Statement)"))'
-            ws_cards[f"J{r}"].font = font_td_bold
-            ws_cards[f"J{r}"].alignment = Alignment(horizontal="center", vertical="center")
-
-            for c_i in range(1, 11):
-                cell = ws_cards[f"{get_column_letter(c_i)}{r}"]
-                cell.border = card_border
-                cell.fill = card_fill
-            ws_cards.row_dimensions[r].height = 22
-        z2_end_row = z2_start_row + len(configured_cards) - 1
-
-    # Spacer row after Zone 2 (Guarantees at least 1 blank row gap)
-    z2_spacer_row = z2_end_row + 1
-    ws_cards.row_dimensions[z2_spacer_row].height = 14
-
-    # Zone 3: Dedicated Credit Cards Transaction Feed
-    z3_title_row = z2_spacer_row + 1
-    ws_cards.merge_cells(f"A{z3_title_row}:H{z3_title_row}")
-    ws_cards[f"A{z3_title_row}"] = "📜 ZONE 3: DEDICATED CREDIT CARDS TRANSACTION FEED"
+    z3_title_row = z1_spacer_row + 1
+    ws_cards.merge_cells(f"A{z3_title_row}:F{z3_title_row}")
+    ws_cards[f"A{z3_title_row}"] = "📜 ZONE 2: DEDICATED CREDIT CARDS TRANSACTION FEED"
     ws_cards[f"A{z3_title_row}"].font = font_section
     ws_cards[f"A{z3_title_row}"].fill = fill_highlight
     ws_cards[f"A{z3_title_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
@@ -1962,7 +1852,7 @@ def build_tracker_workbook(config=None, transactions=None):
     ws_cards.row_dimensions[z3_title_row].height = 24
 
     z3_sub_row = z3_title_row + 1
-    ws_cards.merge_cells(f"A{z3_sub_row}:H{z3_sub_row}")
+    ws_cards.merge_cells(f"A{z3_sub_row}:F{z3_sub_row}")
     ws_cards[f"A{z3_sub_row}"] = '="All credit card transactions logged via Expenso App. Sorted chronologically • Grounded in Raw_Expenses"'
     ws_cards[f"A{z3_sub_row}"].font = font_kpi_sub
     ws_cards[f"A{z3_sub_row}"].fill = fill_card
@@ -1978,9 +1868,7 @@ def build_tracker_workbook(config=None, transactions=None):
         ("C", "Amount (₹)"),
         ("D", "Category"),
         ("E", "Card Used"),
-        ("F", "Description"),
-        ("G", "Tags"),
-        ("H", "Month_Year")
+        ("F", "Description")
     ]
     for col, title in headers_z3:
         c = ws_cards[f"{col}{z3_th_row}"]

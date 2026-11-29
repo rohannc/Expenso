@@ -47,9 +47,8 @@ function onOpen() {
   ui.createMenu('💳 Expenso')
     .addItem('1. 📱 Open Mobile Web App', 'showWebAppDeploymentInstructions')
     .addItem('2. 🔄 Sync Transactions to Drive Vault Now', 'syncDailyTransactionsToDriveVault')
-    .addItem('3. 📅 Set Monthly Credit Card Reminders (Calendar)', 'scheduleCreditCardReminders')
-    .addItem('4. ⚡ Enable Automated Triggers (Daily Sync + Monthly Reminders)', 'setupAllAutomatedTriggers')
-    .addItem('5. 🔄 Rebuild Sheet from Drive Vault', 'rebuildSheetFromVault')
+    .addItem('3. ⚡ Setup All Automated Triggers & Reminders', 'setupAllAutomatedTriggers')
+    .addItem('4. 🔄 Rebuild Sheet from Drive Vault', 'rebuildSheetFromVault')
     .addToUi();
 }
 
@@ -148,6 +147,16 @@ function logExpenseFromWebApp(data) {
     ]);
 
     const newRow = rawSheet.getLastRow();
+    if (newRow > 2) {
+      rawSheet.getRange(newRow - 1, 1, 1, 8).copyTo(
+        rawSheet.getRange(newRow, 1, 1, 8),
+        SpreadsheetApp.CopyPasteType.PASTE_FORMAT,
+        false
+      );
+    }
+    rawSheet.getRange(newRow, 1).setNumberFormat("@").setValue(timestamp);
+    rawSheet.getRange(newRow, 2).setNumberFormat("@").setValue(txDate);
+    rawSheet.getRange(newRow, 8).setNumberFormat("@").setValue(monthYear);
     // Apply currency formatting to the amount cell (Column 3)
     rawSheet.getRange(newRow, 3).setNumberFormat('"₹"#,##,##0.00');
 
@@ -159,18 +168,29 @@ function logExpenseFromWebApp(data) {
       try {
         const cardsSheet = ss.getSheetByName("Credit_Cards");
         if (cardsSheet) {
-          cardsSheet.appendRow([
-            timestamp,
-            txDate,
-            amount,
-            category,
-            account,
-            description,
-            tags,
-            monthYear,
-          ]);
-          const newCardRow = cardsSheet.getLastRow();
-          cardsSheet.getRange(newCardRow, 3).setNumberFormat('"₹"#,##,##0.00');
+          const lastCardRow = cardsSheet.getLastRow();
+          const lastVal = lastCardRow > 0 ? String(cardsSheet.getRange(lastCardRow, 1).getValue()) : "";
+          const cardRowVals = [timestamp, txDate, amount, category, account, description];
+          let targetCardRow;
+          if (lastVal.indexOf("No credit card transactions logged yet") !== -1) {
+            targetCardRow = lastCardRow;
+            cardsSheet.getRange(targetCardRow, 1, 1, cardsSheet.getMaxColumns()).breakApart();
+            cardsSheet.getRange(targetCardRow, 1, 1, 6).setValues([cardRowVals]);
+          } else {
+            cardsSheet.appendRow(cardRowVals);
+            targetCardRow = cardsSheet.getLastRow();
+            if (targetCardRow > 19) {
+              cardsSheet.getRange(targetCardRow - 1, 1, 1, 6).copyTo(
+                cardsSheet.getRange(targetCardRow, 1, 1, 6),
+                SpreadsheetApp.CopyPasteType.PASTE_FORMAT,
+                false
+              );
+            }
+          }
+          cardsSheet.getRange(targetCardRow, 1, 1, 6).setFontColor("#0f172a");
+          cardsSheet.getRange(targetCardRow, 1).setNumberFormat("@").setValue(timestamp);
+          cardsSheet.getRange(targetCardRow, 2).setNumberFormat("@").setValue(txDate);
+          cardsSheet.getRange(targetCardRow, 3).setNumberFormat('"₹"#,##,##0.00');
         }
       } catch (cardErr) {
         // Continue safely even if secondary card sheet append is skipped
@@ -254,13 +274,32 @@ function getPaymentAccountsFromSheet() {
 /**
  * Backend API: Returns categorized payment accounts (Bank Account, Credit, Wallet)
  */
+function getCreditCardBalancesFromSheet() {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const cardsSheet = ss.getSheetByName("Credit_Cards");
+    if (!cardsSheet) return {};
+    const lastRow = cardsSheet.getLastRow();
+    const balances = {};
+    for (let r = 6; r <= Math.min(lastRow, 20); r++) {
+      const name = String(cardsSheet.getRange(r, 1).getValue() || "").trim();
+      if (!name || name === "TOTAL PORTFOLIO" || name.indexOf("ZONE 2") !== -1) break;
+      const spend = Number(cardsSheet.getRange(r, 3).getValue()) || 0;
+      balances[name] = spend;
+    }
+    return balances;
+  } catch (e) {
+    return {};
+  }
+}
+
 function getCategorizedPaymentAccountsFromSheet() {
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const settingsSheet = ss.getSheetByName("Settings_and_Categories");
     if (!settingsSheet) return { bank_accounts: [], credit: [], wallet: [] };
-    const accounts = getColumnValues(settingsSheet, "C", 2);
-    const categories = getColumnValues(settingsSheet, "F", 2);
+    const accounts = getColumnValues(settingsSheet, "D", 2);
+    const categories = getColumnValues(settingsSheet, "E", 2);
     const result = { bank_accounts: [], credit: [], wallet: [] };
     for (let i = 0; i < accounts.length; i++) {
       const acc = accounts[i];
@@ -835,13 +874,68 @@ function setupDailyVaultSyncTrigger() {
 }
 
 /**
- * One-click trigger setup:
- * 1. Daily 11:00 PM Vault Sync
- * 2. Monthly 1st 8:00 AM Credit Card Calendar Reminders
+ * One-click unified trigger & reminder setup (idempotent — skips if already done):
+ * 1. Daily 11:00 PM Drive Vault Sync trigger
+ * 2. Monthly 1st 8:00 AM Credit Card Calendar Reminders trigger
+ * 3. Current month's Credit Card Calendar Reminders
  */
 function setupAllAutomatedTriggers() {
-  setupDailyVaultSyncTrigger();
-  setupMonthlyCalendarTrigger();
+  let ui = null;
+  try { ui = SpreadsheetApp.getUi(); } catch (e) {}
+
+  const triggers = ScriptApp.getProjectTriggers();
+  const hasDailySync = triggers.some(t => t.getHandlerFunction() === 'syncDailyTransactionsToDriveVault');
+  const hasMonthlyTrigger = triggers.some(t => t.getHandlerFunction() === 'scheduleCreditCardReminders');
+
+  const summary = [];
+
+  // 1. Daily Drive Vault Sync (11:00 PM)
+  if (hasDailySync) {
+    summary.push('• Daily Drive Sync (11:00 PM): ⏭️ Already active (skipped)');
+  } else {
+    ScriptApp.newTrigger('syncDailyTransactionsToDriveVault')
+      .timeBased()
+      .everyDays(1)
+      .atHour(23)
+      .create();
+    summary.push('• Daily Drive Sync (11:00 PM): ✅ Created');
+  }
+
+  // 2. Monthly Calendar Reminder Trigger (1st of every month at 8:00 AM)
+  if (hasMonthlyTrigger) {
+    summary.push('• Monthly Reminder Trigger (1st @ 8 AM): ⏭️ Already active (skipped)');
+  } else {
+    ScriptApp.newTrigger('scheduleCreditCardReminders')
+      .timeBased()
+      .onMonthDay(1)
+      .atHour(8)
+      .create();
+    summary.push('• Monthly Reminder Trigger (1st @ 8 AM): ✅ Created');
+  }
+
+  // 3. Current Month Credit Card Bill Reminders
+  const props = PropertiesService.getScriptProperties();
+  const currentMonthKey = 'EXPENSO_REMINDERS_' + Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Kolkata', 'yyyy-MM');
+  if (props.getProperty(currentMonthKey) === 'done') {
+    summary.push('• This Month Credit Card Reminders: ⏭️ Already scheduled (skipped)');
+  } else {
+    try {
+      scheduleCreditCardReminders();
+      props.setProperty(currentMonthKey, 'done');
+      summary.push('• This Month Credit Card Reminders: ✅ Scheduled');
+    } catch (err) {
+      summary.push('• This Month Credit Card Reminders: ⚠️ ' + err.toString());
+    }
+  }
+
+  if (ui) {
+    ui.alert(
+      '⚡ Automated Triggers & Reminders',
+      summary.join('\n'),
+      ui.ButtonSet.OK
+    );
+  }
+  return { success: true, summary: summary };
 }
 
 function rebuildSheetFromVault() {
@@ -1185,6 +1279,10 @@ function getFintechAppHtml() {
     .chip-btn:active { transform: scale(0.96); }
     .chip-selected { background: #059669 !important; border-color: #10b981 !important; color: #ffffff !important; box-shadow: 0 0 15px rgba(16, 185, 129, 0.4); }
     .account-selected { background: #2563eb !important; border-color: #3b82f6 !important; color: #ffffff !important; box-shadow: 0 0 15px rgba(59, 130, 246, 0.4); }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.7); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(16, 185, 129, 0.6); }
     
     /* 2D Liquid Glass Calendar */
     .cal-cell {
@@ -1556,8 +1654,8 @@ function getFintechAppHtml() {
   <!-- Top Header -->
   <header class="w-full flex items-center justify-between py-3 mb-3 border-b border-slate-800">
     <div class="flex items-center gap-2.5">
-      <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600/30 to-teal-500/20 border border-emerald-500/40 p-1 flex items-center justify-center shadow-md shadow-emerald-500/20 overflow-hidden shrink-0">
-        <img src="assets/expenso_app_icon.svg" alt="Expenso" class="w-full h-full object-contain" onerror="this.onerror=null; this.src='assets/expenso_app_icon.png';">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600/30 to-teal-500/20 border border-emerald-500/40 p-1.5 flex items-center justify-center shadow-md shadow-emerald-500/20 overflow-hidden shrink-0">
+        <svg viewBox="0 0 24 24" fill="none" class="w-full h-full text-emerald-400" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
       </div>
       <div>
         <span class="font-extrabold tracking-tight text-lg text-white">EXPENSO</span>
@@ -1690,8 +1788,23 @@ function getFintechAppHtml() {
         </button>
       </div>
 
-      <!-- Bank & Card Accounts Selection Grid (Visible when mode is Bank or default) -->
-      <div id="bankAccountsContainer" class="space-y-2">
+      <!-- Dedicated Full-Row Mode: Settle Credit Card Bill -->
+      <button type="button" id="modeCCSettleBtn" onclick="setPaymentMode('cc_settle')" class="w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 bg-[#101726] hover:text-white border border-slate-700/60">
+        <span>💳</span><span>Settle Credit Card Bill</span>
+      </button>
+
+      <!-- Credit Card Bill Settlement Card Picker (Visible when mode is cc_settle) -->
+      <div id="ccSettleContainer" class="hidden space-y-2 p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/30">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">1. Select Credit Card to Settle</span>
+          <span class="text-[10px] text-slate-400">Amount auto-locked</span>
+        </div>
+        <div id="ccSettleChips" class="grid grid-cols-1 gap-1.5"></div>
+        <input type="hidden" id="selectedSettleCC" value="">
+      </div>
+
+      <!-- Bank & Card Accounts Selection Grid (Hidden by default until Bank & Cards or Settle CC is selected) -->
+      <div id="bankAccountsContainer" class="hidden space-y-2">
         <div class="flex items-center justify-between px-1">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
             <span>Debited Account / Card</span>
@@ -1733,9 +1846,9 @@ function getFintechAppHtml() {
           </div>
           <div class="text-[9.5px] text-slate-300 pt-0.5 flex items-center justify-between">
             <span>📅 Bill: <b id="cardBadgeStmtDay" class="text-white">15th</b> • Due: <b id="cardBadgeDueDay" class="text-white">5th</b></span>
-            <span class="text-emerald-400 font-bold">⚡ Option 1: Pay by <span id="cardBadgeMidCycle">12th</span></span>
+            <span id="cardBadgeOption1Span" class="text-emerald-400 font-bold">⚡ Option 1: Pay by <span id="cardBadgeMidCycle">12th</span></span>
           </div>
-          <div class="text-[9px] text-indigo-300 bg-indigo-950/40 p-1.5 rounded-lg border border-indigo-500/20">
+          <div id="cardBadgeOption2Box" class="text-[9px] text-indigo-300 bg-indigo-950/40 p-1.5 rounded-lg border border-indigo-500/20">
             <span>💡 <b>Option 2 (Single Pay)</b>: If balance > 15%, pay 3d before statement; otherwise pay on due date to maximize interest-free liquidity.</span>
           </div>
         </div>
@@ -1758,17 +1871,16 @@ function getFintechAppHtml() {
         <span id="categoryCardBadge" class="text-[10px] font-bold text-rose-400/90 tracking-wide transition-all">*Required</span>
       </div>
       <div class="grid grid-cols-2 gap-2 max-h-52 overflow-y-auto pr-1" id="categoryGroup">
-        <button type="button" onclick="selectCategory(this, '🏠 Housing And Rent')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">🏠 Housing And Rent</button>
-        <button type="button" onclick="selectCategory(this, '👨‍👩‍👧 Family and Home')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">👨‍👩‍👧 Family and Home</button>
-        <button type="button" onclick="selectCategory(this, '💡 Bills And Utilities')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">💡 Bills And Utilities</button>
-        <button type="button" onclick="selectCategory(this, '✈️ Flight And Commute')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">✈️ Flight And Commute</button>
-        <button type="button" onclick="selectCategory(this, '🍱 Food In Office')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">🍱 Food In Office</button>
-        <button type="button" onclick="selectCategory(this, '🏡 Spends While In Home')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">🏡 Spends In Home</button>
-        <button type="button" onclick="selectCategory(this, '🍕 Food In BLR ( Outside )')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">🍕 Food In BLR</button>
-        <button type="button" onclick="selectCategory(this, '🛍️ Shopping And Apparel In BLR')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">🛍️ Shopping In BLR</button>
-        <button type="button" onclick="selectCategory(this, '📈 SIP And Investments')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">📈 SIP & Invest</button>
-        <button type="button" onclick="selectCategory(this, '📦 Others')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-left truncate text-slate-300">📦 Others</button>
-        <button type="button" onclick="selectCategory(this, '💳 Credit Card Bill Settlement')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-bold text-center truncate text-emerald-300 col-span-2 bg-emerald-950/40 border border-emerald-500/40 hover:bg-emerald-900/50">🔄 💳 Settle Credit Card Bill (From Bank)</button>
+        <button type="button" onclick="selectCategory(this, '🏠 Housing And Rent')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">🏠 Housing And Rent</button>
+        <button type="button" onclick="selectCategory(this, '👨‍👩‍👧 Family and Home')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">👨‍👩‍👧 Family and Home</button>
+        <button type="button" onclick="selectCategory(this, '💡 Bills And Utilities')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">💡 Bills And Utilities</button>
+        <button type="button" onclick="selectCategory(this, '✈️ Flight And Commute')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">✈️ Flight And Commute</button>
+        <button type="button" onclick="selectCategory(this, '🍱 Food In Office')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">🍱 Food In Office</button>
+        <button type="button" onclick="selectCategory(this, '🏡 Spends While In Home')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">🏡 Spends In Home</button>
+        <button type="button" onclick="selectCategory(this, '🍕 Food In BLR ( Outside )')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">🍕 Food In BLR</button>
+        <button type="button" onclick="selectCategory(this, '🛍️ Shopping And Apparel In BLR')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">🛍️ Shopping In BLR</button>
+        <button type="button" onclick="selectCategory(this, '📈 SIP And Investments')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">📈 SIP & Invest</button>
+        <button type="button" onclick="selectCategory(this, '📦 Others')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">📦 Others</button>
       </div>
       <input type="hidden" id="selectedCategory" value="">
 
@@ -2042,15 +2154,20 @@ function getFintechAppHtml() {
     function renderAccountChips() {
       const container = document.getElementById('accountGroup');
       if (!container) return;
+      const mode = document.getElementById('selectedPaymentMode') ? document.getElementById('selectedPaymentMode').value : 'bank';
+      const visibleAccounts = (mode === 'cc_settle')
+        ? paymentAccounts.filter(acc => !acc.startsWith('💳') && !acc.startsWith('💵') && !acc.startsWith('📱'))
+        : paymentAccounts;
+
       const countBadge = document.getElementById('accountCountBadge');
-      if (countBadge) countBadge.innerText = paymentAccounts.length;
+      if (countBadge) countBadge.innerText = visibleAccounts.length;
 
       const currentSelected = document.getElementById('selectedAccount').value;
       container.innerHTML = '';
 
-      const isOddTotal = (paymentAccounts.length % 2 !== 0);
+      const isOddTotal = (visibleAccounts.length % 2 !== 0);
 
-      paymentAccounts.forEach((acc, index) => {
+      visibleAccounts.forEach((acc, index) => {
         const isSelected = (acc === currentSelected);
         const isLastOdd = isOddTotal && (index === paymentAccounts.length - 1);
         const chipWrapper = document.createElement('div');
@@ -2060,7 +2177,7 @@ function getFintechAppHtml() {
         btn.type = 'button';
         const isCard = acc.startsWith('💳');
         const displayIcon = isCard ? '💳' : (acc.startsWith('🏦') ? '🏦' : '💳');
-        const cleanLabel = acc.replace(/^[🏦💳]\s*/, '');
+        const cleanLabel = acc.replace(/^[🏦💳💵📱]\s*/u, '');
 
         let btnClass = 'chip-btn py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-2 w-full transition-all ';
         if (isSelected) {
@@ -2264,7 +2381,13 @@ function getFintechAppHtml() {
       savePaymentAccounts();
       closeAddAccountModal();
 
-      setPaymentMode('bank');
+      var currentMode = document.getElementById('selectedPaymentMode') ? document.getElementById('selectedPaymentMode').value : 'bank';
+      if (currentMode === 'cc_settle') {
+        lastCCSettleBank = acc;
+      } else {
+        lastBankModeAccount = acc;
+        if (currentMode !== 'bank') setPaymentMode('bank');
+      }
       document.getElementById('selectedAccount').value = formattedName;
       renderAccountChips();
       updateSelectedCardBadge(formattedName);
@@ -2444,7 +2567,7 @@ function getFintechAppHtml() {
       var dueDay = meta.due_day || 5;
       var midCycleDay = Math.max(1, stmtDay - 3);
 
-      var cleanName = acc.replace(/^[💳]\s*/, '');
+      var cleanName = acc.replace(/^[💳]\s*/u, '');
       var nameEl = document.getElementById('cardBadgeName');
       if (nameEl) nameEl.innerText = cleanName;
       var limEl = document.getElementById('cardBadgeLimit');
@@ -2459,6 +2582,12 @@ function getFintechAppHtml() {
       if (dueEl) dueEl.innerText = dueDay + 'th';
       var midEl = document.getElementById('cardBadgeMidCycle');
       if (midEl) midEl.innerText = midCycleDay + 'th';
+
+      var opt1El = document.getElementById('cardBadgeOption1Span');
+      var opt2El = document.getElementById('cardBadgeOption2Box');
+      var isOpt2 = meta.payment_strategy && String(meta.payment_strategy).toLowerCase().indexOf('option2') !== -1;
+      if (opt1El) opt1El.style.display = isOpt2 ? 'none' : '';
+      if (opt2El) opt2El.style.display = isOpt2 ? '' : 'none';
 
       badge.classList.remove('hidden');
     }
@@ -2645,45 +2774,169 @@ function getFintechAppHtml() {
       });
     }
 
+    var lastBankModeAccount = '';
+    var lastCCSettleCard = '';
+    var lastCCSettleBank = '';
+
     function setPaymentMode(mode) {
       clearCardError('accountCard');
       var bankBtn = document.getElementById('modeBankBtn');
       var cashBtn = document.getElementById('modeCashBtn');
+      var ccSettleBtn = document.getElementById('modeCCSettleBtn');
       var bankContainer = document.getElementById('bankAccountsContainer');
       var cashBadge = document.getElementById('cashConfirmedBadge');
+      var ccSettleContainer = document.getElementById('ccSettleContainer');
       var modeInput = document.getElementById('selectedPaymentMode');
       var accountInput = document.getElementById('selectedAccount');
+      var amountInput = document.getElementById('amount');
 
       modeInput.value = mode;
 
       if (mode === 'cash') {
         cashBtn.className = 'py-2 px-3 rounded-lg text-xs font-black flex items-center justify-center gap-2 transition-all bg-emerald-600 text-white shadow-md shadow-emerald-600/40 border border-emerald-500';
         bankBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 hover:text-white border border-transparent';
+        if (ccSettleBtn) ccSettleBtn.className = 'w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 bg-[#101726] hover:text-white border border-slate-700/60';
 
         bankContainer.classList.add('hidden');
+        if (ccSettleContainer) ccSettleContainer.classList.add('hidden');
         cashBadge.classList.remove('hidden');
         accountInput.value = '💵 Cash';
+        amountInput.readOnly = false;
+        amountInput.classList.remove('opacity-75', 'cursor-not-allowed');
+        var descElCash = document.getElementById('description');
+        if (descElCash && descElCash.value.indexOf('Credit card bill payment for') === 0) {
+          descElCash.value = '';
+          amountInput.value = '';
+        }
         hideSelectedCardBadge();
         renderAccountChips();
+
+        if (navigator.vibrate) navigator.vibrate(12);
+      } else if (mode === 'cc_settle') {
+        if (ccSettleBtn) ccSettleBtn.className = 'w-full py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all bg-emerald-600 text-white shadow-md shadow-emerald-600/40 border border-emerald-400';
+        bankBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 hover:text-white border border-transparent';
+        cashBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 hover:text-white border border-transparent';
+
+        if (ccSettleContainer) ccSettleContainer.classList.remove('hidden');
+        bankContainer.classList.remove('hidden');
+        cashBadge.classList.add('hidden');
+        amountInput.readOnly = true;
+        amountInput.classList.add('opacity-75', 'cursor-not-allowed');
+
+        // Auto-select Credit Card Bill Settlement category
+        document.getElementById('selectedCategory').value = '💳 Credit Card Bill Settlement';
+        clearCardError('categoryCard');
+
+        var manageBtn = document.getElementById('manageAccountsBtn');
+        if (manageBtn && manageBtn.parentElement) manageBtn.parentElement.classList.add('hidden');
+
+        // Restore previous cc_settle selections for this session
+        document.getElementById('selectedSettleCC').value = lastCCSettleCard || '';
+        accountInput.value = lastCCSettleBank || '';
+        hideSelectedCardBadge();
+        if (lastCCSettleCard) {
+          selectSettleCC(lastCCSettleCard);
+        } else {
+          amountInput.value = '';
+        }
+        renderCCSettleChips();
+        renderAccountChips();
+        if (typeof google !== 'undefined' && google.script && google.script.run) {
+          google.script.run.withSuccessHandler(function(balances) {
+            if (balances && typeof cardsMetadata !== 'undefined') {
+              Object.keys(balances).forEach(function(k) {
+                if (!cardsMetadata[k]) cardsMetadata[k] = {};
+                cardsMetadata[k].current_spend = balances[k];
+              });
+              renderCCSettleChips();
+              var curCC = document.getElementById('selectedSettleCC').value;
+              if (curCC) selectSettleCC(curCC);
+            }
+          }).getCreditCardBalancesFromSheet();
+        }
 
         if (navigator.vibrate) navigator.vibrate(12);
       } else if (mode === 'bank') {
         bankBtn.className = 'py-2 px-3 rounded-lg text-xs font-black flex items-center justify-center gap-2 transition-all bg-blue-600 text-white shadow-md shadow-blue-600/40 border border-blue-500';
         cashBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 hover:text-white border border-transparent';
+        if (ccSettleBtn) ccSettleBtn.className = 'w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all text-slate-400 bg-[#101726] hover:text-white border border-slate-700/60';
 
         bankContainer.classList.remove('hidden');
+        if (ccSettleContainer) ccSettleContainer.classList.add('hidden');
         cashBadge.classList.add('hidden');
+        amountInput.readOnly = false;
+        amountInput.classList.remove('opacity-75', 'cursor-not-allowed');
+        var descElCash = document.getElementById('description');
+        if (descElCash && descElCash.value.indexOf('Credit card bill payment for') === 0) {
+          descElCash.value = '';
+          amountInput.value = '';
+        }
 
-        if (accountInput.value === '💵 Cash') {
-          accountInput.value = '';
-          hideSelectedCardBadge();
-        } else if (accountInput.value) {
+        var manageBtn = document.getElementById('manageAccountsBtn');
+        if (manageBtn && manageBtn.parentElement) manageBtn.parentElement.classList.remove('hidden');
+
+        if (document.getElementById('selectedCategory').value === '💳 Credit Card Bill Settlement') {
+          document.getElementById('selectedCategory').value = '';
+        }
+
+        // Restore previous bank/card selection for this session
+        var descElBank = document.getElementById('description');
+        if (descElBank && descElBank.value.indexOf('Credit card bill payment for') === 0) {
+          descElBank.value = '';
+          amountInput.value = '';
+        }
+        accountInput.value = lastBankModeAccount || '';
+        if (accountInput.value) {
           updateSelectedCardBadge(accountInput.value);
+        } else {
+          hideSelectedCardBadge();
         }
         renderAccountChips();
 
         if (navigator.vibrate) navigator.vibrate(10);
       }
+    }
+
+    function renderCCSettleChips() {
+      var container = document.getElementById('ccSettleChips');
+      if (!container) return;
+      var cards = (typeof paymentAccounts !== 'undefined' && Array.isArray(paymentAccounts))
+        ? paymentAccounts.filter(function(acc) { return acc.indexOf('💳') !== -1 || (typeof cardsMetadata !== 'undefined' && cardsMetadata[acc]); })
+        : [];
+      if (cards.length === 0) {
+        container.innerHTML = '<div class="text-xs text-slate-400 italic py-1">No credit cards configured.</div>';
+        return;
+      }
+      var selected = document.getElementById('selectedSettleCC').value;
+      container.innerHTML = cards.map(function(cardName) {
+        var isSel = cardName === selected;
+        var cls = isSel
+          ? 'chip-selected py-2 px-3 rounded-xl text-xs font-bold text-left flex items-center justify-between'
+          : 'chip-btn py-2 px-3 rounded-xl text-xs font-medium text-left text-slate-300 flex items-center justify-between';
+        var meta = (typeof cardsMetadata !== 'undefined' && cardsMetadata[cardName]) ? cardsMetadata[cardName] : null;
+        var bal = meta && meta.current_spend ? Number(meta.current_spend) : 0;
+        var balText = bal > 0 ? '<span class="text-[11px] font-bold text-emerald-300">₹' + bal.toLocaleString('en-IN') + '</span>' : '';
+        var safeAttr = cardName.replace(/"/g, '&quot;');
+        return '<button type="button" data-card="' + safeAttr + '" onclick="selectSettleCC(this.dataset.card)" class="' + cls + '"><span>' + cardName + '</span>' + balText + '</button>';
+      }).join('');
+    }
+
+    function selectSettleCC(cardName) {
+      lastCCSettleCard = cardName;
+      document.getElementById('selectedSettleCC').value = cardName;
+      var meta = (typeof cardsMetadata !== 'undefined' && cardsMetadata[cardName]) ? cardsMetadata[cardName] : null;
+      var bal = meta && meta.current_spend ? Number(meta.current_spend) : 0;
+      var amountInput = document.getElementById('amount');
+      amountInput.value = bal > 0 ? bal : '';
+      amountInput.readOnly = true;
+      clearCardError('amountCard');
+
+      var descInput = document.getElementById('description');
+      var cleanCardName = cardName.replace(/^[💳🏦💵📱]\s*/u, '').trim();
+      descInput.value = 'Credit card bill payment for ' + cleanCardName;
+
+      renderCCSettleChips();
+      if (navigator.vibrate) navigator.vibrate(10);
     }
 
     function deselectAll() {
@@ -2728,7 +2981,13 @@ function getFintechAppHtml() {
 
     function selectAccount(btn, acc) {
       clearCardError('accountCard');
-      setPaymentMode('bank');
+      var currentMode = document.getElementById('selectedPaymentMode') ? document.getElementById('selectedPaymentMode').value : 'bank';
+      if (currentMode === 'cc_settle') {
+        lastCCSettleBank = acc;
+      } else {
+        lastBankModeAccount = acc;
+        if (currentMode !== 'bank') setPaymentMode('bank');
+      }
 
       document.getElementById('selectedAccount').value = acc;
       renderAccountChips();
@@ -2762,7 +3021,9 @@ function getFintechAppHtml() {
 
     function renderSettlementCards() {
       var container = document.getElementById('ccSettlementChips');
-      var cards = (typeof paymentAccounts !== 'undefined' && paymentAccounts.credit) ? paymentAccounts.credit : [];
+      var cards = (typeof paymentAccounts !== 'undefined' && Array.isArray(paymentAccounts))
+        ? paymentAccounts.filter(function(acc) { return acc.indexOf('💳') !== -1 || (typeof cardsMetadata !== 'undefined' && cardsMetadata[acc]); })
+        : [];
       if (cards.length === 0) {
         container.innerHTML = '<div class="text-xs text-slate-400 italic py-1">No credit cards configured.</div>';
         return;
@@ -2774,8 +3035,8 @@ function getFintechAppHtml() {
         var cls = isSel
           ? 'chip-selected py-2 px-3 rounded-xl text-xs font-bold text-left flex items-center justify-between'
           : 'chip-btn py-2 px-3 rounded-xl text-xs font-medium text-left text-slate-300 flex items-center justify-between';
-        var escaped = cardName.replace(/'/g, "\\'");
-        return '<button type="button" onclick="selectSettlementCard(\'' + escaped + '\')" class="' + cls + '"><span>' + cardName + '</span></button>';
+        var safeAttr = cardName.replace(/"/g, '&quot;');
+        return '<button type="button" data-card="' + safeAttr + '" onclick="selectSettlementCard(this.dataset.card)" class="' + cls + '"><span>' + cardName + '</span></button>';
       }).join('');
       toggleFullBillAmount();
     }
@@ -2852,8 +3113,36 @@ function getFintechAppHtml() {
         dateFriendly: document.getElementById('activeDateDisplay').innerText
       };
 
-      // Show dedicated FinTech Success Pop-Up Modal
-      showSuccessModal(payload);
+      var submitBtn = document.getElementById('submitBtn');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span>⏳ Logging...</span>';
+      }
+
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler(function(res) {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.innerHTML = '<span>⚡ Log Expense</span>';
+            }
+            showSuccessModal(payload);
+          })
+          .withFailureHandler(function(err) {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.innerHTML = '<span>⚡ Log Expense</span>';
+            }
+            alert('Error saving expense: ' + err);
+          })
+          .logExpenseFromWebApp(payload);
+      } else {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = '<span>⚡ Log Expense</span>';
+        }
+        showSuccessModal(payload);
+      }
     }
 
     let modalTimer = null;
