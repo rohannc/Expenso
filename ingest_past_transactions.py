@@ -12,119 +12,42 @@ master workbook.
 import os
 import sys
 import json
+import math
+import re
+import tempfile
+import uuid
+from collections import Counter
 import csv
 import datetime
 import argparse
 import openpyxl
-from generate_tracker import generate_populated_tracker, load_config
+from generate_tracker import BILL_PAYMENT_SHEET, generate_populated_tracker, load_config
 
 VAULT_DIR = "data"
 LOCAL_VAULT_FILE = os.path.join(VAULT_DIR, "expenso_master_transactions.jsonl")
 DRIVE_VAULT_DIR = os.path.join(VAULT_DIR, "Expenso_Drive_Vault")
 DRIVE_VAULT_FILE = os.path.join(DRIVE_VAULT_DIR, "expenso_master_transactions.jsonl")
 
-# Standard Categories Map
-STANDARD_CATEGORIES = [
-    "🏠 Housing And Rent",
-    "👨‍👩‍👧 Family and Home",
-    "💡 Bills And Utilities",
-    "✈️ Flight And Commute",
-    "🍱 Food In Office",
-    "🏡 Spends While In Home",
-    "🍕 Food In BLR ( Outside )",
-    "🛍️ Shopping And Apparel In BLR",
-    "📈 SIP And Investments",
-    "💳 Credit Card Bill Settlement",
-    "📦 Others"
-]
-
-# Standard Payment Modes Map (Grouped by 3 Payment Categories)
-PAYMENT_MODES = {
-    "Bank Account": [
-        "🏦 HDFC Bank",
-        "🏦 Federal Bank",
-        "🏦 State Bank Of India",
-        "🏦 Slice Small Finance Bank"
-    ],
-    "Credit": [
-        "💳 Google Pay Flex SBI Card",
-        "💳 Amazon Pay Later"
-    ],
-    "Wallet": [
-        "💵 Cash",
-        "📱 Amazon Pay Balance",
-        "📱 Paytm Wallet"
-    ]
-}
-
-def normalize_date(val):
+def normalize_date(val, date_format=None):
     if isinstance(val, (datetime.date, datetime.datetime)):
         return val.strftime("%Y-%m-%d")
     s = str(val).strip()
     if not s:
-        return datetime.date.today().strftime("%Y-%m-%d")
-    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%m/%d/%Y", "%Y/%m/%d", "%d.%m.%Y", "%Y-%m-%d %H:%M:%S"):
+        raise ValueError("Missing date")
+    formats = [date_format] if date_format else ["%Y-%m-%d", "%Y-%m-%d %H:%M:%S"]
+    for fmt in formats:
         try:
-            dt = datetime.datetime.strptime(s, fmt)
-            return dt.strftime("%Y-%m-%d")
+            return datetime.datetime.strptime(s, fmt).date().isoformat()
         except ValueError:
-            pass
-    return s[:10]
+            continue
+    raise ValueError("Invalid date; specify --date-format for non-ISO dates.")
 
-def normalize_category(cat_str):
-    s = str(cat_str).strip().lower() if cat_str else ""
-    if not s:
-        return "📦 Others"
-    if "settle" in s or "bill payment" in s or "card payment" in s:
-        return "💳 Credit Card Bill Settlement"
-    if "house" in s or "rent" in s:
-        return "🏠 Housing And Rent"
-    if "family" in s or "home" in s and "spend" not in s:
-        return "👨‍👩‍👧 Family and Home"
-    if "bill" in s or "utilit" in s or "electric" in s or "wifi" in s:
-        return "💡 Bills And Utilities"
-    if "flight" in s or "commute" in s or "travel" in s or "metro" in s or "cab" in s or "uber" in s or "ola" in s:
-        return "✈️ Flight And Commute"
-    if "office food" in s or "lunch" in s or "cafeteria" in s:
-        return "🍱 Food In Office"
-    if "spends while in home" in s or "home spend" in s:
-        return "🏡 Spends While In Home"
-    if "blr" in s and "food" in s or "swiggy" in s or "zomato" in s or "restaurant" in s or "dine" in s:
-        return "🍕 Food In BLR ( Outside )"
-    if "shopping" in s or "apparel" in s or "clothes" in s or "myntra" in s or "amazon" in s:
-        return "🛍️ Shopping And Apparel In BLR"
-    if "sip" in s or "invest" in s or "mutual" in s or "stock" in s or "groww" in s or "zerodha" in s:
-        return "📈 SIP And Investments"
-    for std in STANDARD_CATEGORIES:
-        if s in std.lower():
-            return std
-    return "📦 Others"
 
-def normalize_payment_mode(mode_str):
-    s = str(mode_str).strip().lower() if mode_str else ""
-    if not s:
-        return "💵 Cash", "Wallet"
-    if "gpay flex" in s or "sbi card" in s or ("sbi" in s and "card" in s):
-        return "💳 Google Pay Flex SBI Card", "Credit"
-    if "amazon pay later" in s or "pay later" in s:
-        return "💳 Amazon Pay Later", "Credit"
-    if "card" in s or "credit" in s:
-        return "💳 Google Pay Flex SBI Card", "Credit"
-    if "hdfc" in s:
-        return "🏦 HDFC Bank", "Bank Account"
-    if "federal" in s:
-        return "🏦 Federal Bank", "Bank Account"
-    if "state bank" in s or "sbi" in s:
-        return "🏦 State Bank Of India", "Bank Account"
-    if "slice" in s:
-        return "🏦 Slice Small Finance Bank", "Bank Account"
-    if "amazon pay" in s or "pay balance" in s:
-        return "📱 Amazon Pay Balance", "Wallet"
-    if "paytm" in s:
-        return "📱 Paytm Wallet", "Wallet"
-    if "cash" in s:
-        return "💵 Cash", "Wallet"
-    return "🏦 HDFC Bank", "Bank Account"
+def bill_cycle_key(record):
+    if record.get("Transaction Type") == "Card Bill Payment" and not record.get("Covered Due Cycles"):
+        return record.get("Billing Cycle"), record.get("Destination Card")
+    return None
+
 
 def make_signature(tx):
     d = tx.get("Date", "")
@@ -146,49 +69,74 @@ def load_existing_vault_signatures(vault_file):
                         sigs.add(make_signature(item))
                         records.append(item)
         except Exception as e:
-            print(f"Notice: Could not read existing vault ({e})")
+            raise ValueError(f"Could not read existing vault {vault_file}") from e
     return sigs, records
 
-def ingest_from_file(input_file):
+def ingest_from_file(input_file, date_format=None, mapping=None):
     """
     Ingests transactions from CSV, JSON, or Excel.
     """
     ext = os.path.splitext(input_file)[1].lower()
     raw_rows = []
 
-    if ext == ".json" or ext == ".jsonl":
-        with open(input_file, "r", encoding="utf-8") as f:
-            for line in f:
-                if line.strip():
-                    raw_rows.append(json.loads(line))
+    if ext in (".json", ".jsonl"):
+        with open(input_file, "r", encoding="utf-8-sig") as f:
+            if ext == ".json":
+                parsed = json.load(f)
+                raw_rows = parsed if isinstance(parsed, list) else [parsed]
+            else:
+                raw_rows = [json.loads(line) for line in f if line.strip()]
     elif ext == ".csv":
         with open(input_file, "r", encoding="utf-8-sig") as f:
             reader = csv.DictReader(f)
             for row in reader:
                 raw_rows.append(row)
-    elif ext in (".xlsx", ".xls"):
-        wb = openpyxl.load_workbook(input_file, data_only=True)
-        ws = wb.active
-        headers = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
-        for r in range(2, ws.max_row + 1):
-            row_dict = {}
-            for c_idx, h in enumerate(headers, start=1):
-                if h:
-                    row_dict[str(h).strip()] = ws.cell(row=r, column=c_idx).value
-            if any(v is not None for v in row_dict.values()):
-                raw_rows.append(row_dict)
-        wb.close()
+    elif ext == ".xlsx":
+        wb = openpyxl.load_workbook(input_file, data_only=True, read_only=True)
+        try:
+            ws = wb["Raw_Expenses"] if "Raw_Expenses" in wb.sheetnames else wb.active
+            rows = ws.values
+            headers = [str(value).strip() if value else None for value in next(rows, ())]
+            if ws.title != BILL_PAYMENT_SHEET:
+                raw_rows.extend({
+                    key: value for key, value in zip(headers, row) if key is not None
+                } for row in rows if any(value is not None for value in row))
+            if BILL_PAYMENT_SHEET in wb:
+                for cycle, card, date, amount, bank, notes, status, timestamp, payment_id, coverage in wb[BILL_PAYMENT_SHEET].iter_rows(
+                    min_row=2, max_col=10, values_only=True
+                ):
+                    if str(status or "").strip().title() not in ("Paid", "Partial"):
+                        continue
+                    if isinstance(cycle, (datetime.date, datetime.datetime)):
+                        cycle = cycle.strftime("%Y-%m")
+                    raw_rows.append({
+                        "Billing Cycle": cycle, "Destination Card": card, "Date": date,
+                        "Amount (₹)": amount, "Payment Mode / Bank": bank, "Description": notes,
+                        "Category": "Credit Card Bill Settlement", "Transaction Type": "Card Bill Payment",
+                        "Submission Time Stamp": timestamp, "Transaction ID": payment_id,
+                        "Payment Status": str(status).strip().title(), "Covered Due Cycles": coverage,
+                    })
+        finally:
+            wb.close()
     else:
         raise ValueError(f"Unsupported file format: {ext}. Use .csv, .xlsx, or .json")
 
-    return process_raw_records(raw_rows)
+    return process_raw_records(raw_rows, date_format, mapping)
 
-def process_raw_records(raw_rows):
+def process_raw_records(raw_rows, date_format=None, mapping=None):
+    mapping = mapping or {}
+    categories = mapping.get("categories", {})
+    accounts = mapping.get("accounts", {})
     processed = []
-    for r in raw_rows:
+    for index, r in enumerate(raw_rows, 1):
+        if not isinstance(r, dict):
+            raise ValueError(f"Row {index}: expected a transaction object")
         # Resolve Date
         date_val = r.get("Date") or r.get("date") or r.get("Expense Date") or r.get("Txn Date") or ""
-        norm_date = normalize_date(date_val)
+        try:
+            norm_date = normalize_date(date_val, date_format)
+        except ValueError as error:
+            raise ValueError(f"Row {index}: {error}") from error
 
         # Resolve Amount
         amt_raw = r.get("Amount (₹)") or r.get("Amount") or r.get("amount") or r.get("Spend") or 0
@@ -198,16 +146,18 @@ def process_raw_records(raw_rows):
         except (ValueError, TypeError):
             amt = 0.0
 
-        if amt <= 0:
-            continue
+        if not math.isfinite(amt) or amt <= 0:
+            raise ValueError(f"Row {index}: expected a finite amount above zero")
 
         # Resolve Category
         cat_raw = r.get("Category") or r.get("category") or r.get("Envelope") or ""
-        norm_cat = normalize_category(cat_raw)
+        norm_cat = str(cat_raw).strip() or "Uncategorized"
+        norm_cat = categories.get(norm_cat, norm_cat)
 
         # Resolve Payment Mode
         mode_raw = r.get("Payment Mode / Bank") or r.get("Payment Mode") or r.get("Bank") or r.get("Account") or ""
-        norm_mode, pay_cat = normalize_payment_mode(mode_raw)
+        norm_mode = str(mode_raw).strip() or "Unassigned"
+        norm_mode = accounts.get(norm_mode, norm_mode)
 
         # Resolve Description & Tags
         desc = str(r.get("Description") or r.get("description") or r.get("Notes") or r.get("Remark") or "").strip()
@@ -227,14 +177,35 @@ def process_raw_records(raw_rows):
             "Amount (₹)": amt,
             "Category": norm_cat,
             "Payment Mode / Bank": norm_mode,
-            "Payment Category": pay_cat,
             "Description": desc,
             "Tags": tags,
-            "Month_Year": month_year
+            "Month_Year": month_year,
+            "Transaction ID": r.get("Transaction ID") or r.get("id"),
+            "Transaction Type": r.get("Transaction Type") or ("Settlement" if "bill settlement" in norm_cat.lower() else "Expense"),
+            "Destination Card": accounts.get(r.get("Destination Card"), r.get("Destination Card"))
         }
+        if record["Transaction Type"] == "Card Bill Payment":
+            cycle = str(r.get("Billing Cycle") or "")
+            if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", cycle) or not record["Destination Card"] or not mode_raw:
+                raise ValueError(f"Row {index}: a paid card bill requires its due cycle, card and paying account")
+            record["Billing Cycle"] = cycle
+            status = str(r.get("Payment Status") or "Paid").strip().title()
+            coverage = str(r.get("Covered Due Cycles") or ("||" if status == "Partial" else ""))
+            if status not in ("Paid", "Partial"):
+                raise ValueError(f"Row {index}: invalid card payment status")
+            record["Payment Status"] = status
+            record["Covered Due Cycles"] = coverage
         processed.append(record)
 
     return processed
+
+def write_ledger(destination, records):
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(destination)) as staging:
+        staged = os.path.join(staging, "ledger.jsonl")
+        with open(staged, "w", encoding="utf-8") as ledger:
+            ledger.writelines(json.dumps(record, ensure_ascii=False) + "\n" for record in records)
+        os.replace(staged, destination)
+
 
 def save_and_sync_transactions(new_records):
     """
@@ -243,20 +214,31 @@ def save_and_sync_transactions(new_records):
     os.makedirs(VAULT_DIR, exist_ok=True)
     os.makedirs(DRIVE_VAULT_DIR, exist_ok=True)
 
-    existing_sigs, existing_records = load_existing_vault_signatures(LOCAL_VAULT_FILE)
-    appended_count = 0
+    _, existing_records = load_existing_vault_signatures(LOCAL_VAULT_FILE)
+    ids = {record.get("Transaction ID") for record in existing_records if record.get("Transaction ID")}
+    signatures = Counter(make_signature(record) for record in existing_records)
+    cycles = {key for record in existing_records if (key := bill_cycle_key(record))}
+    pending = []
+    for record in new_records:
+        record = record.copy()
+        tx_id = record.get("Transaction ID")
+        signature = make_signature(record)
+        cycle = bill_cycle_key(record)
+        if (tx_id and tx_id in ids) or (cycle and cycle in cycles):
+            continue
+        if not cycle and not tx_id and signatures[signature]:
+            signatures[signature] -= 1
+            continue
+        record["Transaction ID"] = tx_id or str(uuid.uuid4())
+        ids.add(record["Transaction ID"])
+        if cycle:
+            cycles.add(cycle)
+        pending.append(record)
 
-    with open(LOCAL_VAULT_FILE, "a", encoding="utf-8") as f_local, \
-         open(DRIVE_VAULT_FILE, "a", encoding="utf-8") as f_drive:
-        for rec in new_records:
-            sig = make_signature(rec)
-            if sig not in existing_sigs:
-                line = json.dumps(rec, ensure_ascii=False)
-                f_local.write(line + "\n")
-                f_drive.write(line + "\n")
-                existing_sigs.add(sig)
-                existing_records.append(rec)
-                appended_count += 1
+    existing_records.extend(pending)
+    appended_count = len(pending)
+    write_ledger(LOCAL_VAULT_FILE, existing_records)
+    write_ledger(DRIVE_VAULT_FILE, existing_records)
 
     print()
     print("=" * 70)
@@ -272,11 +254,11 @@ def save_and_sync_transactions(new_records):
     print("✅ Master Tracker updated with newly ingested transactions!")
 
     print("\n☁️ GOOGLE DRIVE SYNC INSTRUCTIONS:")
-    print("1. Open your Google Drive -> 'Expenso_Drive_Vault' folder.")
-    print(f"2. Upload the file: {DRIVE_VAULT_FILE}")
+    print("1. Locate the Drive vault assigned to this spreadsheet in the Apps Script setup summary.")
+    print(f"2. Review and merge the export into your live cloud ledger: {DRIVE_VAULT_FILE}")
     print("3. Open your Expenso Google Sheet -> click menu:")
-    print("   '💳 Expenso > 7. 🔄 Rebuild Sheet from Drive JSONL Vault'")
-    print("   All transactions will instantly populate in Google Sheets!")
+    print("   '💳 Expenso > 4. 🔄 Rebuild Sheet from Drive Vault'")
+    print("   This adds missing transactions and retains current sheet rows.")
     print("=" * 70)
 
     return appended_count, len(existing_records)
@@ -284,6 +266,9 @@ def save_and_sync_transactions(new_records):
 def main():
     parser = argparse.ArgumentParser(description="Expenso — The Expense Tracker: Ingestion Engine")
     parser.add_argument("--file", "-f", type=str, help="Path to CSV, Excel, or JSON file to ingest")
+    parser.add_argument("--date-format", help="Python strptime format for the source date")
+    parser.add_argument("--mapping", help="JSON file containing categories and accounts maps")
+    parser.add_argument("--apply", action="store_true", help="Write validated transactions to the local ledger")
     args = parser.parse_args()
 
     if args.file:
@@ -291,9 +276,27 @@ def main():
             print(f"Error: File not found: {args.file}")
             sys.exit(1)
         print(f"🔍 Reading transactions from: {args.file}")
-        records = ingest_from_file(args.file)
+        mapping = None
+        if args.mapping:
+            with open(args.mapping, encoding="utf-8") as source:
+                mapping = json.load(source)
+            if not isinstance(mapping, dict) or any(
+                not isinstance(mapping.get(key, {}), dict) or
+                any(not isinstance(value, str) or not value.strip() for value in mapping.get(key, {}).values())
+                for key in ("categories", "accounts")
+            ):
+                parser.error("Mappings must contain category and account dictionaries with nonempty names.")
+        records = ingest_from_file(args.file, args.date_format, mapping)
         print(f"✅ Parsed {len(records)} valid transactions from {args.file}")
-        save_and_sync_transactions(records)
+        if args.apply:
+            save_and_sync_transactions(records)
+        else:
+            known = load_config()
+            print("Unmapped categories:", ", ".join(sorted({r["Category"] for r in records} - {c["name"] for c in known["budget_categories"]})) or "None")
+            print("Unmapped accounts:", ", ".join(sorted({r["Payment Mode / Bank"] for r in records} - set(known["payment_sources"]))) or "None")
+            signatures = Counter(make_signature(record) for record in records)
+            print("Repeated source rows:", sum(count - 1 for count in signatures.values()))
+            print("Dry run. Add --apply to write these records.")
     else:
         print("Usage:")
         print("  python ingest_past_transactions.py --file past_expenses.csv")

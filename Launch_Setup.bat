@@ -1,4 +1,5 @@
 @echo off
+cd /d "%~dp0"
 title Expenso — The Expense Tracker Setup Wizard
 echo ===================================================
 echo   EXPENSO — THE EXPENSE TRACKER: SETUP WIZARD

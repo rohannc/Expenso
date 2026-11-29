@@ -147,6 +147,9 @@ def run_wizard():
             c_limit = prompt_int("Approved Credit Limit", 50000)
             stmt_day = prompt_int("Statement Day of Month (1-31)", 15)
             due_day = prompt_int("Due Day of Month (1-31)", 5)
+            print("1. Two-Part Payment (statement and due-date reminders)")
+            print("2. Single Due-Date Payment (due-date reminder)")
+            strategy = "single_payment" if prompt_input("Payment strategy (1-2)", "1") == "2" else "two_part"
             c_id = f"card_{len(custom_cards)+1}"
             custom_cards.append({
                 "id": c_id,
@@ -154,7 +157,7 @@ def run_wizard():
                 "credit_limit": c_limit,
                 "statement_day": stmt_day,
                 "due_day": due_day,
-                "preferred_strategy": "two_part"
+                "preferred_strategy": strategy
             })
         config["credit_cards"] = custom_cards
         config["payment_methods"]["credit_options"] = [c["name"] for c in custom_cards]
@@ -188,7 +191,7 @@ def run_wizard():
     # 5. Workbook Generation
     print("Step 4: Workbook Generation")
     print("-" * 50)
-    target = "Expenso_Master_Tracker.xlsx"
+    target = "Expenso_New_Tracker.xlsx"
     print(f"⚡ Compiling clean production template: {target} (0 transactions)...")
     generate_blank_tracker(target, config=config)
 

@@ -9,10 +9,10 @@
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Poppins:wght@500;600;700;800&display=swap" rel="stylesheet">
   <style>
     body {
-      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-family: 'DM Sans', sans-serif;
       background-color: #070b14;
       color: #f1f5f9;
     }
@@ -71,6 +71,8 @@
       scrollbar-width: thin;
       scrollbar-color: rgba(51, 65, 85, 0.6) rgba(15, 23, 42, 0.4);
     }
+    body { background: radial-gradient(ellipse at top, #352654, #1c142d 55%, #13101c) !important; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #b9a3ff; outline-offset: 3px; }
   </style>
 </head>
 <body class="min-h-screen py-8 px-4 flex flex-col items-center justify-center">
@@ -336,20 +338,20 @@
             <div class="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-700/60 space-y-1">
               <div class="flex items-center gap-2 text-xs font-bold text-emerald-400">
                 <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                <span>Option 1: 2-Part Pre-Payment</span>
+                <span>Two-Part Payment</span>
               </div>
               <p class="text-[11px] text-slate-400 leading-relaxed">
-                Pre-pay mid-cycle before statement date to lock CIBIL CUR under 15%, then clear balance before due date.
+                Get one reminder before the statement date and another before the due date.
               </p>
             </div>
 
             <div class="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-700/60 space-y-1">
               <div class="flex items-center gap-2 text-xs font-bold text-cyan-400">
                 <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
-                <span>Option 2: Single-Payment Optimizer</span>
+                <span>Single Due-Date Payment</span>
               </div>
               <p class="text-[11px] text-slate-400 leading-relaxed">
-                Automatically calculates the single best settlement date based on active utilization and liquidity.
+                Get one reminder before the due date.
               </p>
             </div>
           </div>
@@ -421,7 +423,7 @@
           <div class="space-y-1">
             <span class="font-bold text-sm text-white block">Ready to Build Clean Production Workbook</span>
             <p class="text-xs text-slate-400 leading-relaxed">
-              Expenso will compile a pristine 7-sheet Excel workbook (<b class="text-emerald-400">Expenso_Master_Tracker.xlsx</b>) containing your personalized category envelopes, monthly budget formulas, payment accounts, and credit card strategies, initialized with 0 transactions for clean onboarding.
+              Expenso will compile a pristine 7-sheet Excel workbook (<b class="text-emerald-400">Expenso_New_Tracker.xlsx</b>) containing your personalized category envelopes, monthly budget formulas, payment accounts, and credit card strategies, initialized with 0 transactions for clean onboarding.
             </p>
           </div>
         </div>
@@ -462,7 +464,7 @@
               <span class="font-bold text-xs text-white">Upload to Google Drive</span>
             </div>
             <p class="text-xs text-slate-300 leading-relaxed pl-9">
-              Open <a href="https://drive.google.com" target="_blank" class="text-emerald-400 underline font-semibold hover:text-emerald-300">Google Drive</a> in your browser. Drag and drop your downloaded <code class="px-1.5 py-0.5 rounded bg-slate-900 text-emerald-300 font-mono text-[11px]">Expenso_Master_Tracker.xlsx</code> into your preferred folder (such as <i>Personal Finance</i>).
+              Open <a href="https://drive.google.com" target="_blank" class="text-emerald-400 underline font-semibold hover:text-emerald-300">Google Drive</a> in your browser. Drag and drop your downloaded <code class="px-1.5 py-0.5 rounded bg-slate-900 text-emerald-300 font-mono text-[11px]">Expenso_New_Tracker.xlsx</code> into your preferred folder (such as <i>Personal Finance</i>).
             </p>
           </div>
 
@@ -523,7 +525,7 @@
 
     <!-- Quick Footer Tip -->
     <div class="text-center text-xs text-slate-500">
-      <span>Once generated, upload your <b class="text-slate-400">Expenso_Master_Tracker.xlsx</b> to Google Drive and open with Google Sheets.</span>
+      <span>Once generated, upload your <b class="text-slate-400">Expenso_New_Tracker.xlsx</b> to Google Drive and open with Google Sheets.</span>
     </div>
 
   </div>
@@ -553,7 +555,7 @@
         "💵 Cash"
       ],
       timeline: {
-        active_year: 2026
+        active_year: new Date().getFullYear()
       }
     };
 
@@ -890,7 +892,7 @@
         div.className = 'p-4 rounded-2xl glass-card space-y-3';
         const cleanName = stripLeadingEmoji(card.name);
         if (!card.preferred_strategy) {
-          card.preferred_strategy = idx === 1 ? 'single_payment' : 'two_part';
+          card.preferred_strategy = 'two_part';
         }
         const isTwoPart = card.preferred_strategy !== 'single_payment';
 
@@ -924,19 +926,19 @@
             <div class="flex items-center justify-between text-[10px] uppercase font-bold text-slate-400">
               <span>Settlement Strategy</span>
               <span class="${isTwoPart ? 'text-emerald-400' : 'text-cyan-400'} font-semibold">
-                ${isTwoPart ? 'Option 1 Selected' : 'Option 2 Selected'}
+                ${isTwoPart ? 'Two-Part Payment' : 'Single Due-Date Payment'}
               </span>
             </div>
             <div class="grid grid-cols-2 gap-2">
               <button type="button" onclick="setCardStrategy(${idx}, 'two_part')"
                       class="px-2.5 py-2 rounded-xl text-[11px] font-bold border transition-all flex items-center justify-center gap-1.5 ${isTwoPart ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300 shadow-sm' : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-600'}">
                 <span class="w-1.5 h-1.5 rounded-full ${isTwoPart ? 'bg-emerald-400' : 'bg-slate-600'}"></span>
-                <span>Option 1: 2-Part Pre-Pay</span>
+                <span>Two-Part Payment</span>
               </button>
               <button type="button" onclick="setCardStrategy(${idx}, 'single_payment')"
                       class="px-2.5 py-2 rounded-xl text-[11px] font-bold border transition-all flex items-center justify-center gap-1.5 ${!isTwoPart ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300 shadow-sm' : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-600'}">
                 <span class="w-1.5 h-1.5 rounded-full ${!isTwoPart ? 'bg-cyan-400' : 'bg-slate-600'}"></span>
-                <span>Option 2: Single Pay Optimizer</span>
+                <span>Single Due-Date Payment</span>
               </button>
             </div>
           </div>
@@ -1064,13 +1066,13 @@
       const trimmedName = document.getElementById('inputUserName').value.trim();
       currentConfig.user_profile.name = trimmedName !== "" ? trimmedName : "User";
       const parsedYear = Number(document.getElementById('inputActiveYear').value);
-      currentConfig.timeline.active_year = isNaN(parsedYear) ? 2026 : (parsedYear > 2000 ? parsedYear : 2026);
+      currentConfig.timeline.active_year = parsedYear > 2000 ? parsedYear : new Date().getFullYear();
     }
 
     function triggerExcelDownload(url) {
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'Expenso_Master_Tracker.xlsx';
+      a.download = 'Expenso_New_Tracker.xlsx';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -1113,7 +1115,7 @@
 
         if (response.ok) {
           const res = await response.json();
-          const dlUrl = res.download_url ? (res.download_url + '?t=' + Date.now()) : 'Expenso_Master_Tracker.xlsx';
+          const dlUrl = res.download_url ? (res.download_url + '?t=' + Date.now()) : 'Expenso_New_Tracker.xlsx';
           triggerExcelDownload(dlUrl);
 
           toast.className = 'p-4 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold text-center block space-y-1';
@@ -1130,11 +1132,11 @@
         }
       } catch (err) {
         // Direct download fallback for static HTML view
-        triggerExcelDownload('Expenso_Master_Tracker.xlsx');
+        triggerExcelDownload('Expenso_New_Tracker.xlsx');
         toast.className = 'p-4 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold text-center block space-y-1';
         toast.innerHTML = `
           <span class="text-sm">🎉 Expenso Workbook Downloaded!</span>
-          <p>Your file <b>Expenso_Master_Tracker.xlsx</b> has been triggered for download.</p>
+          <p>Your file <b>Expenso_New_Tracker.xlsx</b> has been triggered for download.</p>
           <p class="text-[11px] text-slate-300">Follow the 4-step walkthrough below to upload and configure Google Sheets.</p>
         `;
         if (guide) guide.classList.remove('hidden');
