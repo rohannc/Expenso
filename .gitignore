@@ -1,0 +1,72 @@
+# =============================================================================
+# EXPENSO — SENSITIVE & ENVIRONMENT GITIGNORE
+# =============================================================================
+
+# Personal Configuration & Overrides
+expenso_config.json
+expenso_config_personal*.json
+*config_personal*.json
+*cards_config*.json
+data/expenso_cards_config.json
+data/*config*.json
+
+# Never ignore the example configuration blueprint
+!expenso_config.example.json
+
+# Transaction Records, Ledgers & Personal Spreadsheets
+data/*.jsonl
+data/archive_backups/
+data/Expenso_Drive_Vault/
+*.jsonl
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.xlsm
+
+# Keep data directory tracked in repository
+!data/.gitkeep
+
+# Python Environments & Bytecode Artifacts
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+*.pyo
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Editor & OS Metadata
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+
+# Environment Variables & Logs
+.env
+.env.*
+*.log
+logs/
