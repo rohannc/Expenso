@@ -1,6 +1,6 @@
 """
 =============================================================================
-EXPENSO PAST TRANSACTION INGESTION ENGINE (Phase 7 Automated Ingest)
+EXPENSO — THE EXPENSE TRACKER: PAST TRANSACTION INGESTION ENGINE
 =============================================================================
 Takes past transaction details from CSV, Excel, or JSON files, standardizes
 them into the immutable Expenso schema, prevents duplicates, saves them into
@@ -282,7 +282,7 @@ def save_and_sync_transactions(new_records):
     return appended_count, len(existing_records)
 
 def main():
-    parser = argparse.ArgumentParser(description="Expenso Past Transaction Ingestion Engine")
+    parser = argparse.ArgumentParser(description="Expenso — The Expense Tracker: Ingestion Engine")
     parser.add_argument("--file", "-f", type=str, help="Path to CSV, Excel, or JSON file to ingest")
     args = parser.parse_args()
 

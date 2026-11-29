@@ -1,7 +1,7 @@
 @echo off
-title Expenso Setup Wizard
+title Expenso — The Expense Tracker Setup Wizard
 echo ===================================================
-echo   EXPENSO EXPENSE TRACKER - SETUP WIZARD
+echo   EXPENSO — THE EXPENSE TRACKER: SETUP WIZARD
 echo ===================================================
 echo Starting Expenso local setup server...
 

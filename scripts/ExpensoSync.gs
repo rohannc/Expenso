@@ -1,6 +1,6 @@
 /**
  * ==============================================================================
- * EXPENSO SYNC & BESPOKE FINTECH WEB APP ENGINE (Google Apps Script) - v3.0
+ * EXPENSO — THE EXPENSE TRACKER (Google Apps Script Engine) - v3.0
  * ==============================================================================
  * This script provides TWO entry experiences:
  *
@@ -64,7 +64,7 @@ function onOpen() {
  */
 function doGet() {
   return HtmlService.createHtmlOutput(getFintechAppHtml())
-    .setTitle("Expenso — Mobile Expense Logger")
+    .setTitle("Expenso — The Expense Tracker")
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
     .addMetaTag(
       "viewport",
@@ -1175,7 +1175,7 @@ function getFintechAppHtml() {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Expenso — Mobile Expense Logger</title>
+  <title>Expenso — The Expense Tracker</title>
   <link rel="icon" type="image/svg+xml" href="assets/expenso_app_icon.svg">
   <link rel="alternate icon" type="image/png" href="assets/expenso_app_icon.png">
   <link rel="apple-touch-icon" href="assets/expenso_app_icon.png">
@@ -1565,6 +1565,7 @@ function getFintechAppHtml() {
       </div>
       <div>
         <span class="font-extrabold tracking-tight text-lg text-white">EXPENSO</span>
+        <span class="text-[10px] text-slate-400 font-semibold block leading-tight">The Expense Tracker</span>
       </div>
     </div>
     <div class="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-800/80 text-emerald-400 border border-emerald-500/20 flex items-center gap-1.5">

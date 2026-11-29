@@ -162,7 +162,7 @@ def main():
     url = f"http://{HOST}:{port}"
     
     print("=" * 60)
-    print("💳 EXPENSO FINTECH SETUP WIZARD SERVER")
+    print("💳 EXPENSO — THE EXPENSE TRACKER: SETUP WIZARD SERVER")
     print("=" * 60)
     print(f"Server is running live at: {url}")
     print("Opening setup wizard in your default browser...")

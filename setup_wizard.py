@@ -1,6 +1,6 @@
 """
 =============================================================================
-EXPENSO GENERIC SETUP WIZARD (Interactive CLI Onboarding)
+EXPENSO — THE EXPENSE TRACKER (Interactive CLI Onboarding)
 =============================================================================
 Guides any user through configuring their personal finance settings,
 generating a custom expenso_config.json, and building their initial tracker.
@@ -32,8 +32,8 @@ def prompt_int(prompt_text, default_val=0):
 
 def run_wizard():
     print("=" * 70)
-    print("💳 WELCOME TO EXPENSO — FINANCIAL INTELLIGENCE ENGINE")
-    print("Interactive Generic Setup & Personalization Wizard")
+    print("💳 WELCOME TO EXPENSO — THE EXPENSE TRACKER")
+    print("Interactive Setup & Personalization Wizard")
     print("=" * 70)
     print()
 

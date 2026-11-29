@@ -1,6 +1,6 @@
-# 💳 Expenso — Personal Expense Tracking Ecosystem (₹)
+# 💳 Expenso — The Expense Tracker (₹)
 
-> **Expenso** is a dedicated, zero-maintenance personal expense tracking ecosystem calibrated for Indian Rupees (₹) with Indian number formatting (`₹#,##,##0.00`). It pairs the speed of a dark-mode mobile FinTech Web App with an executive 16:9 widescreen Google Sheet Dashboard, automated Google Calendar credit card bill reminders, and an immutable Google Drive JSONL ledger vault.
+> **Expenso — The Expense Tracker** is a dedicated, zero-maintenance personal expense tracking ecosystem calibrated for Indian Rupees (₹) with Indian number formatting (`₹#,##,##0.00`). It pairs the speed of a dark-mode mobile FinTech Web App with an executive 16:9 widescreen Google Sheet Dashboard, automated Google Calendar credit card bill reminders, and an immutable Google Drive JSONL ledger vault.
 
 ---
 

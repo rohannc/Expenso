@@ -960,7 +960,7 @@ def build_tracker_workbook(config=None, transactions=None):
     ws_dash.row_dimensions[1].height = 36
 
     ws_dash.merge_cells("A2:Q2")
-    ws_dash["A2"] = "✨ Real-Time Dynamic Expense Tracker • Connected to Expenso Mobile App • Perpetual Multi-Year Ledger"
+    ws_dash["A2"] = "✨ Expenso — The Expense Tracker • Real-Time Dynamic Financial Intelligence • Connected to Expenso Mobile App"
     ws_dash["A2"].font = font_tagline
     ws_dash["A2"].fill = fill_subnav
     ws_dash["A2"].alignment = Alignment(horizontal="center", vertical="center")
@@ -2086,7 +2086,7 @@ def create_expenso_glide_ready_tracker():
     return generate_populated_tracker()
 
 def main():
-    parser = argparse.ArgumentParser(description="Expenso FinTech Financial Tracker Engine")
+    parser = argparse.ArgumentParser(description="Expenso — The Expense Tracker Engine")
     parser.add_argument("--blank", "-b", action="store_true", help="Generate blank tracker template (0 transactions)")
     parser.add_argument("--populated", "-p", action="store_true", help="Generate populated master tracker with existing transactions")
     parser.add_argument("--all", "-a", action="store_true", help="Generate both blank template and populated master tracker")

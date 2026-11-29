@@ -1,6 +1,6 @@
-# 🚀 Expenso — Complete Setup & Mobile Deployment Guide
+# 🚀 Expenso — The Expense Tracker: Complete Setup & Mobile Deployment Guide
 
-Welcome to **Expenso** — a high-performance personal expense tracking ecosystem designed for Indian Rupees (₹) with a widescreen 16:9 Dashboard, dedicated Credit Cards intelligence tab, Google Calendar bill reminders, and an immutable Google Drive JSONL ledger vault.
+Welcome to **Expenso — The Expense Tracker** — a high-performance personal expense tracking ecosystem designed for Indian Rupees (₹) with a widescreen 16:9 Dashboard, dedicated Credit Cards intelligence tab, Google Calendar bill reminders, and an immutable Google Drive JSONL ledger vault.
 
 ---
 
