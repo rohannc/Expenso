@@ -156,7 +156,7 @@ def load_transactions(source_file="Expenso_Master_Tracker.xlsx", vault_file=None
 def build_tracker_workbook(config=None, transactions=None):
     """
     CORE WORKBOOK BUILDER:
-    Constructs the complete 6-sheet Expenso financial workbook.
+    Constructs the complete 7-sheet Expenso financial workbook.
     - If transactions is None or empty ([]), builds the complete blank structure ready for fresh deployment.
     - If transactions has data, populates Raw_Expenses and mirrors into Credit_Cards Zone 3.
     """
@@ -186,6 +186,20 @@ def build_tracker_workbook(config=None, transactions=None):
         (h["month_name"], h["month_code"], h["budget"], h["spend"], h["notes"]) if isinstance(h, dict) else h
         for h in config.get("historical_data", [])
     ]
+    if not historical_2026_data:
+        # Standard 10-month pre-Expenso historical calendar baseline (Jan–Oct 2026)
+        historical_2026_data = [
+            ("January 2026", "2026-01", 60000, 0, "Pre-Expenso historical ledger baseline"),
+            ("February 2026", "2026-02", 60000, 0, "Pre-Expenso historical ledger baseline"),
+            ("March 2026", "2026-03", 60000, 0, "Pre-Expenso historical ledger baseline"),
+            ("April 2026", "2026-04", 60000, 0, "Pre-Expenso historical ledger baseline"),
+            ("May 2026", "2026-05", 60000, 0, "Pre-Expenso historical ledger baseline"),
+            ("June 2026", "2026-06", 60000, 0, "Pre-Expenso historical ledger baseline"),
+            ("July 2026", "2026-07", 100000, 0, "Pre-Expenso historical ledger baseline"),
+            ("August 2026", "2026-08", 100000, 0, "Pre-Expenso historical ledger baseline"),
+            ("September 2026", "2026-09", 100000, 0, "Pre-Expenso historical ledger baseline"),
+            ("October 2026", "2026-10", 100000, 0, "Pre-Expenso historical ledger baseline"),
+        ]
     rolling_forward_months = [
         (m["label"], m["code"]) if isinstance(m, dict) else m
         for m in config.get("timeline", {}).get("rolling_forward_months", [])
@@ -429,33 +443,31 @@ def build_tracker_workbook(config=None, transactions=None):
         print(f"📦 Preserved {len(transactions)} existing transaction rows in Raw_Expenses!")
 
     # =========================================================================
-    # TAB: Monthly_Matrix (Multi-Section Intelligence Center)
-    # SECTION 1: Category Budget Distribution starting Nov 2026 onwards (Real-time live SUMIFS)
-    # SECTION 2: 2026 Historical Monthly Spends & Budget Caps (Jan 2026 – Oct 2026)
-    # SECTION 3: Multi-Year Annual Performance Archive (Consolidating Historical + Live)
+    # TAB: Monthly_Matrix (12-Month Category Spending Distribution)
+    # SECTION 1: Category Budget Distribution across 12 calendar months (Real-time live SUMIFS)
     # =========================================================================
     ws_matrix = wb.create_sheet(title="Monthly_Matrix")
     ws_matrix.views.sheetView[0].showGridLines = True
 
     ws_matrix.merge_cells("A1:O1")
-    ws_matrix["A1"] = "📊 EXPENSO — CATEGORY SPENDING MATRIX & HISTORICAL ARCHIVE"
+    ws_matrix["A1"] = "📊 EXPENSO — CATEGORY SPENDING MATRIX (12-MONTH VIEW)"
     ws_matrix["A1"].font = font_brand
     ws_matrix["A1"].fill = fill_navy
     ws_matrix["A1"].alignment = Alignment(horizontal="center", vertical="center")
     ws_matrix.row_dimensions[1].height = 34
 
     ws_matrix.merge_cells("A2:O2")
-    ws_matrix["A2"] = '="Active Period: Nov 2026 – Oct 2027 (Live Category Tracking) • Jan – Oct 2026 (Historical Ledger) • Real-Time Dynamic Updates"'
+    ws_matrix["A2"] = '="✨ Active Rolling Period: " & TEXT(TODAY(),"mmmm yyyy") & " Onwards  •  Live Category Envelope Allocation  •  Real-Time Dynamic Tracking"'
     ws_matrix["A2"].font = font_tagline
     ws_matrix["A2"].fill = fill_subnav
     ws_matrix["A2"].alignment = Alignment(horizontal="center", vertical="center")
     ws_matrix.row_dimensions[2].height = 20
 
     # -------------------------------------------------------------------------
-    # SECTION 1: DETAILED CATEGORY BUDGET DISTRIBUTION (NOV 2026 ONWARDS)
+    # SECTION 1: DETAILED CATEGORY BUDGET DISTRIBUTION (12-MONTH VIEW)
     # -------------------------------------------------------------------------
     ws_matrix.merge_cells("A3:O3")
-    ws_matrix["A3"] = "📊 SECTION 1: DETAILED CATEGORY BUDGET DISTRIBUTION (STARTING NOVEMBER 2026 ONWARDS • REAL-TIME)"
+    ws_matrix["A3"] = "📊 SECTION 1: DETAILED CATEGORY BUDGET DISTRIBUTION (12-MONTH VIEW • REAL-TIME)"
     ws_matrix["A3"].font = font_section
     ws_matrix["A3"].fill = fill_highlight
     ws_matrix["A3"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
@@ -627,165 +639,200 @@ def build_tracker_workbook(config=None, transactions=None):
     # Spacer
     ws_matrix.row_dimensions[var_row + 1].height = 14
 
-    # -------------------------------------------------------------------------
-    # SECTION 2: 2026 HISTORICAL PRE-EXPENSO TOTALS (JAN 2026 – OCT 2026)
-    # Stored right here in the same sheet for complete historical clarity!
-    # -------------------------------------------------------------------------
-    hist_hdr_row = var_row + 2
-    ws_matrix.merge_cells(f"A{hist_hdr_row}:G{hist_hdr_row}")
-    ws_matrix[f"A{hist_hdr_row}"] = "📜 SECTION 2: 2026 HISTORICAL MONTHLY SPENDS & BUDGET CAPS (JAN 2026 – OCT 2026)"
-    ws_matrix[f"A{hist_hdr_row}"].font = font_section
-    ws_matrix[f"A{hist_hdr_row}"].fill = fill_highlight
-    ws_matrix[f"A{hist_hdr_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
-    for c_i in range(1, 8):
-        ws_matrix[f"{get_column_letter(c_i)}{hist_hdr_row}"].border = card_border
-    ws_matrix.row_dimensions[hist_hdr_row].height = 24
+    # =========================================================================
+    # TAB: Historical_Archive (Pre-Expenso Historical Spends & Multi-Year Ledger)
+    # SECTION 1: 2026 Historical Monthly Spends & Budget Caps (Jan 2026 – Oct 2026)
+    # SECTION 2: Multi-Year Annual Performance Archive (Consolidating Historical + Live)
+    # =========================================================================
+    ws_hist = wb.create_sheet(title="Historical_Archive")
+    ws_hist.views.sheetView[0].showGridLines = True
 
-    hist_sub_row = hist_hdr_row + 1
-    ws_matrix.merge_cells(f"A{hist_sub_row}:G{hist_sub_row}")
-    ws_matrix[f"A{hist_sub_row}"] = "Pre-Expenso monthly spend totals • Jan–Jun budget: ₹60,000/mo • Jul–Oct budget: ₹1,00,000/mo • June: Mostly at home"
-    ws_matrix[f"A{hist_sub_row}"].font = font_kpi_sub
-    ws_matrix[f"A{hist_sub_row}"].fill = fill_card
-    ws_matrix[f"A{hist_sub_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
-    for c_i in range(1, 8):
-        ws_matrix[f"{get_column_letter(c_i)}{hist_sub_row}"].border = card_border
-    ws_matrix.row_dimensions[hist_sub_row].height = 20
+    hist_col_widths = {
+        "A": 24, # Calendar Month / Year
+        "B": 22, # Monthly Budget Cap / Total Spend
+        "C": 20, # Actual Spend / Annual Budget Cap
+        "D": 22, # Surplus / Under/Over Budget
+        "E": 16, # % Budget Spent / Used
+        "F": 20, # Budget Status
+        "G": 38  # Historical Tracking Notes / Consolidation Notes
+    }
+    for col, width in hist_col_widths.items():
+        ws_hist.column_dimensions[col].width = width
 
-    hist_th_row = hist_sub_row + 1
+    ws_hist.merge_cells("A1:G1")
+    ws_hist["A1"] = "📜 EXPENSO — HISTORICAL SPENDING & ANNUAL ARCHIVE"
+    ws_hist["A1"].font = font_brand
+    ws_hist["A1"].fill = fill_navy
+    ws_hist["A1"].alignment = Alignment(horizontal="center", vertical="center")
+    ws_hist.row_dimensions[1].height = 34
+
+    ws_hist.merge_cells("A2:G2")
+    ws_hist["A2"] = '="Pre-Expenso Historical Spends (Jan–Oct 2026) • Multi-Year Ledger Archive • Consolidated Trajectory"'
+    ws_hist["A2"].font = font_tagline
+    ws_hist["A2"].fill = fill_subnav
+    ws_hist["A2"].alignment = Alignment(horizontal="center", vertical="center")
+    ws_hist.row_dimensions[2].height = 20
+
+    # Spacer
+    ws_hist.row_dimensions[3].height = 12
+
+    # -------------------------------------------------------------------------
+    # SECTION 1: 2026 HISTORICAL PRE-EXPENSO TOTALS (JAN 2026 – OCT 2026)
+    # -------------------------------------------------------------------------
+    sec1_hdr_row = 4
+    ws_hist.merge_cells(f"A{sec1_hdr_row}:G{sec1_hdr_row}")
+    ws_hist[f"A{sec1_hdr_row}"] = "📜 SECTION 1: 2026 HISTORICAL MONTHLY SPENDS & BUDGET CAPS (JAN 2026 – OCT 2026)"
+    ws_hist[f"A{sec1_hdr_row}"].font = font_section
+    ws_hist[f"A{sec1_hdr_row}"].fill = fill_highlight
+    ws_hist[f"A{sec1_hdr_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    for c_i in range(1, 8):
+        ws_hist[f"{get_column_letter(c_i)}{sec1_hdr_row}"].border = card_border
+    ws_hist.row_dimensions[sec1_hdr_row].height = 24
+
+    sec1_sub_row = sec1_hdr_row + 1
+    ws_hist.merge_cells(f"A{sec1_sub_row}:G{sec1_sub_row}")
+    ws_hist[f"A{sec1_sub_row}"] = "Pre-Expenso monthly spend totals • Jan–Jun budget: ₹60,000/mo • Jul–Oct budget: ₹1,00,000/mo • Grounded historical baseline"
+    ws_hist[f"A{sec1_sub_row}"].font = font_kpi_sub
+    ws_hist[f"A{sec1_sub_row}"].fill = fill_card
+    ws_hist[f"A{sec1_sub_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    for c_i in range(1, 8):
+        ws_hist[f"{get_column_letter(c_i)}{sec1_sub_row}"].border = card_border
+    ws_hist.row_dimensions[sec1_sub_row].height = 20
+
+    sec1_th_row = sec1_sub_row + 1
     hist_cols = [
         ("A", "Calendar Month", 24),
         ("B", "Monthly Budget Cap (₹)", 22),
         ("C", "Actual Spend (₹)", 20),
         ("D", "Surplus / Remaining (₹)", 22),
         ("E", "% Budget Spent", 16),
-        ("F", "Budget Status", 18),
-        ("G", "Historical Tracking Notes", 36)
+        ("F", "Budget Status", 20),
+        ("G", "Historical Tracking Notes", 38)
     ]
     for col, title, width in hist_cols:
-        c = ws_matrix[f"{col}{hist_th_row}"]
+        c = ws_hist[f"{col}{sec1_th_row}"]
         c.value = title
         c.font = font_th
         c.fill = fill_subnav
         c.alignment = Alignment(horizontal="center", vertical="center")
         c.border = th_border
-        ws_matrix.column_dimensions[col].width = width
-    ws_matrix.row_dimensions[hist_th_row].height = 24
+    ws_hist.row_dimensions[sec1_th_row].height = 24
 
-    hist_start_row = hist_th_row + 1
+    hist_start_row = sec1_th_row + 1  # Row 7
     for h_i, (m_name, m_code, b_cap, s_val, note) in enumerate(historical_2026_data):
         curr_h_row = hist_start_row + h_i
         h_fill = fill_row_a if h_i % 2 == 0 else fill_row_b
 
-        ws_matrix[f"A{curr_h_row}"] = m_name
-        ws_matrix[f"A{curr_h_row}"].font = font_td_bold
-        ws_matrix[f"A{curr_h_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        ws_hist[f"A{curr_h_row}"] = m_name
+        ws_hist[f"A{curr_h_row}"].font = font_td_bold
+        ws_hist[f"A{curr_h_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
 
-        ws_matrix[f"B{curr_h_row}"] = b_cap
-        ws_matrix[f"B{curr_h_row}"].font = font_td
-        ws_matrix[f"B{curr_h_row}"].number_format = INR_NO_DEC
-        ws_matrix[f"B{curr_h_row}"].alignment = Alignment(horizontal="right", vertical="center")
+        ws_hist[f"B{curr_h_row}"] = b_cap
+        ws_hist[f"B{curr_h_row}"].font = font_td
+        ws_hist[f"B{curr_h_row}"].number_format = INR_NO_DEC
+        ws_hist[f"B{curr_h_row}"].alignment = Alignment(horizontal="right", vertical="center")
 
-        ws_matrix[f"C{curr_h_row}"] = s_val
-        ws_matrix[f"C{curr_h_row}"].font = font_td_bold
-        ws_matrix[f"C{curr_h_row}"].number_format = INR_NO_DEC
-        ws_matrix[f"C{curr_h_row}"].alignment = Alignment(horizontal="right", vertical="center")
+        ws_hist[f"C{curr_h_row}"] = s_val
+        ws_hist[f"C{curr_h_row}"].font = font_td_bold
+        ws_hist[f"C{curr_h_row}"].number_format = INR_NO_DEC
+        ws_hist[f"C{curr_h_row}"].alignment = Alignment(horizontal="right", vertical="center")
 
-        ws_matrix[f"D{curr_h_row}"] = f"=B{curr_h_row}-C{curr_h_row}"
-        ws_matrix[f"D{curr_h_row}"].font = font_td
-        ws_matrix[f"D{curr_h_row}"].number_format = INR_NO_DEC
-        ws_matrix[f"D{curr_h_row}"].alignment = Alignment(horizontal="right", vertical="center")
+        ws_hist[f"D{curr_h_row}"] = f"=B{curr_h_row}-C{curr_h_row}"
+        ws_hist[f"D{curr_h_row}"].font = font_td
+        ws_hist[f"D{curr_h_row}"].number_format = INR_NO_DEC
+        ws_hist[f"D{curr_h_row}"].alignment = Alignment(horizontal="right", vertical="center")
 
-        ws_matrix[f"E{curr_h_row}"] = f"=IF(B{curr_h_row}>0, C{curr_h_row}/B{curr_h_row}, 0)"
-        ws_matrix[f"E{curr_h_row}"].font = font_td
-        ws_matrix[f"E{curr_h_row}"].number_format = PCT_FORMAT
-        ws_matrix[f"E{curr_h_row}"].alignment = Alignment(horizontal="center", vertical="center")
+        ws_hist[f"E{curr_h_row}"] = f"=IF(B{curr_h_row}>0, C{curr_h_row}/B{curr_h_row}, 0)"
+        ws_hist[f"E{curr_h_row}"].font = font_td
+        ws_hist[f"E{curr_h_row}"].number_format = PCT_FORMAT
+        ws_hist[f"E{curr_h_row}"].alignment = Alignment(horizontal="center", vertical="center")
 
-        ws_matrix[f"F{curr_h_row}"] = f'=IF(C{curr_h_row}=0, "⚪ Mostly At Home", IF(E{curr_h_row}<=0.75, "🟢 Safe (<75%)", IF(E{curr_h_row}<=1, "🟢 Under Budget", "🔴 Over Budget")))'
-        ws_matrix[f"F{curr_h_row}"].font = font_td
-        ws_matrix[f"F{curr_h_row}"].alignment = Alignment(horizontal="center", vertical="center")
+        ws_hist[f"F{curr_h_row}"] = f'=IF(C{curr_h_row}=0, "⚪ Mostly At Home", IF(E{curr_h_row}<=0.75, "🟢 Safe (<75%)", IF(E{curr_h_row}<=1, "🟢 Under Budget", "🔴 Over Budget")))'
+        ws_hist[f"F{curr_h_row}"].font = font_td
+        ws_hist[f"F{curr_h_row}"].alignment = Alignment(horizontal="center", vertical="center")
 
-        ws_matrix[f"G{curr_h_row}"] = note
-        ws_matrix[f"G{curr_h_row}"].font = font_tagline
-        ws_matrix[f"G{curr_h_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        ws_hist[f"G{curr_h_row}"] = note
+        ws_hist[f"G{curr_h_row}"].font = font_tagline
+        ws_hist[f"G{curr_h_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
 
         for col in ["A", "B", "C", "D", "E", "F", "G"]:
-            c = ws_matrix[f"{col}{curr_h_row}"]
+            c = ws_hist[f"{col}{curr_h_row}"]
             c.border = card_border
             c.fill = h_fill
-        ws_matrix.row_dimensions[curr_h_row].height = 20
+        ws_hist.row_dimensions[curr_h_row].height = 20
 
     hist_tot_row = hist_start_row + len(historical_2026_data)
-    ws_matrix[f"A{hist_tot_row}"] = "TOTAL JAN–OCT 2026 (HISTORICAL)"
-    ws_matrix[f"A{hist_tot_row}"].font = font_td_bold
-    ws_matrix[f"A{hist_tot_row}"].fill = fill_total_emerald
-    ws_matrix[f"A{hist_tot_row}"].border = total_border
-    ws_matrix[f"A{hist_tot_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws_hist[f"A{hist_tot_row}"] = "TOTAL JAN–OCT 2026 (HISTORICAL)"
+    ws_hist[f"A{hist_tot_row}"].font = font_td_bold
+    ws_hist[f"A{hist_tot_row}"].fill = fill_total_emerald
+    ws_hist[f"A{hist_tot_row}"].border = total_border
+    ws_hist[f"A{hist_tot_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
 
-    ws_matrix[f"B{hist_tot_row}"] = f"=SUM(B{hist_start_row}:B{hist_tot_row-1})"
-    ws_matrix[f"B{hist_tot_row}"].font = font_td_bold
-    ws_matrix[f"B{hist_tot_row}"].number_format = INR_NO_DEC
-    ws_matrix[f"B{hist_tot_row}"].fill = fill_total_emerald
-    ws_matrix[f"B{hist_tot_row}"].border = total_border
-    ws_matrix[f"B{hist_tot_row}"].alignment = Alignment(horizontal="right", vertical="center")
+    ws_hist[f"B{hist_tot_row}"] = f"=SUM(B{hist_start_row}:B{hist_tot_row-1})"
+    ws_hist[f"B{hist_tot_row}"].font = font_td_bold
+    ws_hist[f"B{hist_tot_row}"].number_format = INR_NO_DEC
+    ws_hist[f"B{hist_tot_row}"].fill = fill_total_emerald
+    ws_hist[f"B{hist_tot_row}"].border = total_border
+    ws_hist[f"B{hist_tot_row}"].alignment = Alignment(horizontal="right", vertical="center")
 
-    ws_matrix[f"C{hist_tot_row}"] = f"=SUM(C{hist_start_row}:C{hist_tot_row-1})"
-    ws_matrix[f"C{hist_tot_row}"].font = font_td_bold
-    ws_matrix[f"C{hist_tot_row}"].number_format = INR_NO_DEC
-    ws_matrix[f"C{hist_tot_row}"].fill = fill_total_emerald
-    ws_matrix[f"C{hist_tot_row}"].border = total_border
-    ws_matrix[f"C{hist_tot_row}"].alignment = Alignment(horizontal="right", vertical="center")
+    ws_hist[f"C{hist_tot_row}"] = f"=SUM(C{hist_start_row}:C{hist_tot_row-1})"
+    ws_hist[f"C{hist_tot_row}"].font = font_td_bold
+    ws_hist[f"C{hist_tot_row}"].number_format = INR_NO_DEC
+    ws_hist[f"C{hist_tot_row}"].fill = fill_total_emerald
+    ws_hist[f"C{hist_tot_row}"].border = total_border
+    ws_hist[f"C{hist_tot_row}"].alignment = Alignment(horizontal="right", vertical="center")
 
-    ws_matrix[f"D{hist_tot_row}"] = f"=B{hist_tot_row}-C{hist_tot_row}"
-    ws_matrix[f"D{hist_tot_row}"].font = font_td_bold
-    ws_matrix[f"D{hist_tot_row}"].number_format = INR_NO_DEC
-    ws_matrix[f"D{hist_tot_row}"].fill = fill_total_emerald
-    ws_matrix[f"D{hist_tot_row}"].border = total_border
-    ws_matrix[f"D{hist_tot_row}"].alignment = Alignment(horizontal="right", vertical="center")
+    ws_hist[f"D{hist_tot_row}"] = f"=B{hist_tot_row}-C{hist_tot_row}"
+    ws_hist[f"D{hist_tot_row}"].font = font_td_bold
+    ws_hist[f"D{hist_tot_row}"].number_format = INR_NO_DEC
+    ws_hist[f"D{hist_tot_row}"].fill = fill_total_emerald
+    ws_hist[f"D{hist_tot_row}"].border = total_border
+    ws_hist[f"D{hist_tot_row}"].alignment = Alignment(horizontal="right", vertical="center")
 
-    ws_matrix[f"E{hist_tot_row}"] = f"=IF(B{hist_tot_row}>0, C{hist_tot_row}/B{hist_tot_row}, 0)"
-    ws_matrix[f"E{hist_tot_row}"].font = font_td_bold
-    ws_matrix[f"E{hist_tot_row}"].number_format = PCT_FORMAT
-    ws_matrix[f"E{hist_tot_row}"].fill = fill_total_emerald
-    ws_matrix[f"E{hist_tot_row}"].border = total_border
-    ws_matrix[f"E{hist_tot_row}"].alignment = Alignment(horizontal="center", vertical="center")
+    ws_hist[f"E{hist_tot_row}"] = f"=IF(B{hist_tot_row}>0, C{hist_tot_row}/B{hist_tot_row}, 0)"
+    ws_hist[f"E{hist_tot_row}"].font = font_td_bold
+    ws_hist[f"E{hist_tot_row}"].number_format = PCT_FORMAT
+    ws_hist[f"E{hist_tot_row}"].fill = fill_total_emerald
+    ws_hist[f"E{hist_tot_row}"].border = total_border
+    ws_hist[f"E{hist_tot_row}"].alignment = Alignment(horizontal="center", vertical="center")
 
-    ws_matrix[f"F{hist_tot_row}"] = '="🟢 Under Budget"'
-    ws_matrix[f"F{hist_tot_row}"].font = font_td_bold
-    ws_matrix[f"F{hist_tot_row}"].fill = fill_total_emerald
-    ws_matrix[f"F{hist_tot_row}"].border = total_border
-    ws_matrix[f"F{hist_tot_row}"].alignment = Alignment(horizontal="center", vertical="center")
+    ws_hist[f"F{hist_tot_row}"] = '="🟢 Under Budget"'
+    ws_hist[f"F{hist_tot_row}"].font = font_td_bold
+    ws_hist[f"F{hist_tot_row}"].fill = fill_total_emerald
+    ws_hist[f"F{hist_tot_row}"].border = total_border
+    ws_hist[f"F{hist_tot_row}"].alignment = Alignment(horizontal="center", vertical="center")
 
-    ws_matrix[f"G{hist_tot_row}"] = "Aggregated 10-Month Pre-Expenso Spend (₹4,53,270)"
-    ws_matrix[f"G{hist_tot_row}"].font = font_td_bold
-    ws_matrix[f"G{hist_tot_row}"].fill = fill_total_emerald
-    ws_matrix[f"G{hist_tot_row}"].border = total_border
-    ws_matrix.row_dimensions[hist_tot_row].height = 22
+    ws_hist[f"G{hist_tot_row}"] = "Aggregated Pre-Expenso Spend Baseline"
+    ws_hist[f"G{hist_tot_row}"].font = font_td_bold
+    ws_hist[f"G{hist_tot_row}"].fill = fill_total_emerald
+    ws_hist[f"G{hist_tot_row}"].border = total_border
+    ws_hist.row_dimensions[hist_tot_row].height = 22
 
     # Spacer
-    ws_matrix.row_dimensions[hist_tot_row + 1].height = 14
+    ws_hist.row_dimensions[hist_tot_row + 1].height = 14
 
     # -------------------------------------------------------------------------
-    # SECTION 3: MULTI-YEAR ANNUAL PERFORMANCE ARCHIVE
+    # SECTION 2: MULTI-YEAR ANNUAL PERFORMANCE ARCHIVE
     # -------------------------------------------------------------------------
     annual_hdr_row = hist_tot_row + 2
-    ws_matrix.merge_cells(f"A{annual_hdr_row}:G{annual_hdr_row}")
-    ws_matrix[f"A{annual_hdr_row}"] = "📈 SECTION 3: MULTI-YEAR ANNUAL PERFORMANCE ARCHIVE (CONTINUOUS YEAR-OVER-YEAR)"
-    ws_matrix[f"A{annual_hdr_row}"].font = font_section
-    ws_matrix[f"A{annual_hdr_row}"].fill = fill_highlight
-    ws_matrix[f"A{annual_hdr_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws_hist.merge_cells(f"A{annual_hdr_row}:G{annual_hdr_row}")
+    ws_hist[f"A{annual_hdr_row}"] = "📈 SECTION 2: MULTI-YEAR ANNUAL PERFORMANCE ARCHIVE (CONTINUOUS YEAR-OVER-YEAR)"
+    ws_hist[f"A{annual_hdr_row}"].font = font_section
+    ws_hist[f"A{annual_hdr_row}"].fill = fill_highlight
+    ws_hist[f"A{annual_hdr_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
     for c_i in range(1, 8):
-        ws_matrix[f"{get_column_letter(c_i)}{annual_hdr_row}"].border = card_border
-    ws_matrix.row_dimensions[annual_hdr_row].height = 24
+        ws_hist[f"{get_column_letter(c_i)}{annual_hdr_row}"].border = card_border
+    ws_hist.row_dimensions[annual_hdr_row].height = 24
 
     annual_sub_row = annual_hdr_row + 1
-    ws_matrix.merge_cells(f"A{annual_sub_row}:G{annual_sub_row}")
-    ws_matrix[f"A{annual_sub_row}"] = "Consolidates Jan–Oct Historical Totals + Nov–Dec Live Expenso Tracking for 2026, and full live tracking forward"
-    ws_matrix[f"A{annual_sub_row}"].font = font_kpi_sub
-    ws_matrix[f"A{annual_sub_row}"].fill = fill_card
-    ws_matrix[f"A{annual_sub_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws_hist.merge_cells(f"A{annual_sub_row}:G{annual_sub_row}")
+    ws_hist[f"A{annual_sub_row}"] = "Consolidates Historical Baseline + Live Expenso Tracking across calendar years"
+    ws_hist[f"A{annual_sub_row}"].font = font_kpi_sub
+    ws_hist[f"A{annual_sub_row}"].fill = fill_card
+    ws_hist[f"A{annual_sub_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
     for c_i in range(1, 8):
-        ws_matrix[f"{get_column_letter(c_i)}{annual_sub_row}"].border = card_border
-    ws_matrix.row_dimensions[annual_sub_row].height = 20
+        ws_hist[f"{get_column_letter(c_i)}{annual_sub_row}"].border = card_border
+    ws_hist.row_dimensions[annual_sub_row].height = 20
 
     annual_cols = [
         ("A", "Calendar Year", 16),
@@ -793,58 +840,58 @@ def build_tracker_workbook(config=None, transactions=None):
         ("C", "Annual Budget Cap (₹)", 22),
         ("D", "Under/Over Budget (₹)", 22),
         ("E", "% Budget Used", 16),
-        ("F", "Budget Status", 18),
-        ("G", "Consolidation Notes", 36)
+        ("F", "Budget Status", 20),
+        ("G", "Consolidation Notes", 38)
     ]
     for col, title, width in annual_cols:
-        c = ws_matrix[f"{col}{annual_sub_row+1}"]
+        c = ws_hist[f"{col}{annual_sub_row+1}"]
         c.value = title
         c.font = font_th
         c.fill = fill_subnav
         c.alignment = Alignment(horizontal="center", vertical="center")
         c.border = th_border
-    ws_matrix.row_dimensions[annual_sub_row+1].height = 22
+    ws_hist.row_dimensions[annual_sub_row+1].height = 22
 
     # Year 2026 (Historical Jan-Oct + Live Nov-Dec)
     y2026_row = annual_sub_row + 2
-    ws_matrix[f"A{y2026_row}"] = 2026
-    ws_matrix[f"A{y2026_row}"].font = font_td_bold
-    ws_matrix[f"A{y2026_row}"].alignment = Alignment(horizontal="center", vertical="center")
+    ws_hist[f"A{y2026_row}"] = 2026
+    ws_hist[f"A{y2026_row}"].font = font_td_bold
+    ws_hist[f"A{y2026_row}"].alignment = Alignment(horizontal="center", vertical="center")
 
     # Jan-Oct spend (C{hist_tot_row}) + Nov-Dec spend from Raw_Expenses
-    ws_matrix[f"B{y2026_row}"] = f'=C{hist_tot_row}+SUMIFS(Raw_Expenses!$C:$C, Raw_Expenses!$H:$H, ">=2026-11", Raw_Expenses!$H:$H, "<=2026-12")'
-    ws_matrix[f"B{y2026_row}"].number_format = INR_NO_DEC
-    ws_matrix[f"B{y2026_row}"].font = font_td_bold
-    ws_matrix[f"B{y2026_row}"].alignment = Alignment(horizontal="right", vertical="center")
+    ws_hist[f"B{y2026_row}"] = f'=C{hist_tot_row}+SUMIFS(Raw_Expenses!$C:$C, Raw_Expenses!$H:$H, ">=2026-11", Raw_Expenses!$H:$H, "<=2026-12")'
+    ws_hist[f"B{y2026_row}"].number_format = INR_NO_DEC
+    ws_hist[f"B{y2026_row}"].font = font_td_bold
+    ws_hist[f"B{y2026_row}"].alignment = Alignment(horizontal="right", vertical="center")
 
-    # 2026 Total Budget Cap: Jan-Oct budget (B{hist_tot_row} = 760,000) + Nov-Dec budget (200,000) = 960,000
-    ws_matrix[f"C{y2026_row}"] = f'=B{hist_tot_row}+Settings_and_Categories!$B$12*2'
-    ws_matrix[f"C{y2026_row}"].number_format = INR_NO_DEC
-    ws_matrix[f"C{y2026_row}"].font = font_td
-    ws_matrix[f"C{y2026_row}"].alignment = Alignment(horizontal="right", vertical="center")
+    # 2026 Total Budget Cap: Jan-Oct budget (B{hist_tot_row}) + Nov-Dec budget (200,000)
+    ws_hist[f"C{y2026_row}"] = f'=B{hist_tot_row}+Settings_and_Categories!$B$12*2'
+    ws_hist[f"C{y2026_row}"].number_format = INR_NO_DEC
+    ws_hist[f"C{y2026_row}"].font = font_td
+    ws_hist[f"C{y2026_row}"].alignment = Alignment(horizontal="right", vertical="center")
 
-    ws_matrix[f"D{y2026_row}"] = f'=C{y2026_row}-B{y2026_row}'
-    ws_matrix[f"D{y2026_row}"].number_format = INR_NO_DEC
-    ws_matrix[f"D{y2026_row}"].font = font_td_bold
-    ws_matrix[f"D{y2026_row}"].alignment = Alignment(horizontal="right", vertical="center")
+    ws_hist[f"D{y2026_row}"] = f'=C{y2026_row}-B{y2026_row}'
+    ws_hist[f"D{y2026_row}"].number_format = INR_NO_DEC
+    ws_hist[f"D{y2026_row}"].font = font_td_bold
+    ws_hist[f"D{y2026_row}"].alignment = Alignment(horizontal="right", vertical="center")
 
-    ws_matrix[f"E{y2026_row}"] = f'=IF(C{y2026_row}>0, B{y2026_row}/C{y2026_row}, 0)'
-    ws_matrix[f"E{y2026_row}"].number_format = PCT_FORMAT
-    ws_matrix[f"E{y2026_row}"].font = font_td
-    ws_matrix[f"E{y2026_row}"].alignment = Alignment(horizontal="right", vertical="center")
+    ws_hist[f"E{y2026_row}"] = f'=IF(C{y2026_row}>0, B{y2026_row}/C{y2026_row}, 0)'
+    ws_hist[f"E{y2026_row}"].number_format = PCT_FORMAT
+    ws_hist[f"E{y2026_row}"].font = font_td
+    ws_hist[f"E{y2026_row}"].alignment = Alignment(horizontal="right", vertical="center")
 
-    ws_matrix[f"F{y2026_row}"] = f'=IF(D{y2026_row}>=0, "🟢 Under Budget", "🔴 Over Budget")'
-    ws_matrix[f"F{y2026_row}"].font = font_td_bold
-    ws_matrix[f"F{y2026_row}"].alignment = Alignment(horizontal="center", vertical="center")
+    ws_hist[f"F{y2026_row}"] = f'=IF(D{y2026_row}>=0, "🟢 Under Budget", "🔴 Over Budget")'
+    ws_hist[f"F{y2026_row}"].font = font_td_bold
+    ws_hist[f"F{y2026_row}"].alignment = Alignment(horizontal="center", vertical="center")
 
-    ws_matrix[f"G{y2026_row}"] = "Consolidated: Jan–Oct Historical + Nov–Dec Live Expenso"
-    ws_matrix[f"G{y2026_row}"].font = font_tagline
-    ws_matrix[f"G{y2026_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws_hist[f"G{y2026_row}"] = "Consolidated: Jan–Oct Historical + Nov–Dec Live Expenso"
+    ws_hist[f"G{y2026_row}"].font = font_tagline
+    ws_hist[f"G{y2026_row}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
 
     for col in ["A", "B", "C", "D", "E", "F", "G"]:
-        ws_matrix[f"{col}{y2026_row}"].border = card_border
-        ws_matrix[f"{col}{y2026_row}"].fill = fill_row_a
-    ws_matrix.row_dimensions[y2026_row].height = 20
+        ws_hist[f"{col}{y2026_row}"].border = card_border
+        ws_hist[f"{col}{y2026_row}"].fill = fill_row_a
+    ws_hist.row_dimensions[y2026_row].height = 20
 
     # Years 2027, 2028, 2029 (Full 12-Month Live Tracking)
     future_years = [2027, 2028, 2029]
@@ -852,42 +899,42 @@ def build_tracker_workbook(config=None, transactions=None):
         y_r = y2026_row + f_idx
         y_fill = fill_row_b if f_idx % 2 == 1 else fill_row_a
 
-        ws_matrix[f"A{y_r}"] = yr
-        ws_matrix[f"A{y_r}"].font = font_td_bold
-        ws_matrix[f"A{y_r}"].alignment = Alignment(horizontal="center", vertical="center")
+        ws_hist[f"A{y_r}"] = yr
+        ws_hist[f"A{y_r}"].font = font_td_bold
+        ws_hist[f"A{y_r}"].alignment = Alignment(horizontal="center", vertical="center")
 
-        ws_matrix[f"B{y_r}"] = f'=SUMIFS(Raw_Expenses!$C:$C, Raw_Expenses!$H:$H, ">="&"{yr}-01", Raw_Expenses!$H:$H, "<="&"{yr}-12")'
-        ws_matrix[f"B{y_r}"].number_format = INR_NO_DEC
-        ws_matrix[f"B{y_r}"].font = font_td
-        ws_matrix[f"B{y_r}"].alignment = Alignment(horizontal="right", vertical="center")
+        ws_hist[f"B{y_r}"] = f'=SUMIFS(Raw_Expenses!$C:$C, Raw_Expenses!$H:$H, ">="&"{yr}-01", Raw_Expenses!$H:$H, "<="&"{yr}-12")'
+        ws_hist[f"B{y_r}"].number_format = INR_NO_DEC
+        ws_hist[f"B{y_r}"].font = font_td
+        ws_hist[f"B{y_r}"].alignment = Alignment(horizontal="right", vertical="center")
 
-        ws_matrix[f"C{y_r}"] = "=Settings_and_Categories!$B$12*12"
-        ws_matrix[f"C{y_r}"].number_format = INR_NO_DEC
-        ws_matrix[f"C{y_r}"].font = font_td
-        ws_matrix[f"C{y_r}"].alignment = Alignment(horizontal="right", vertical="center")
+        ws_hist[f"C{y_r}"] = "=Settings_and_Categories!$B$12*12"
+        ws_hist[f"C{y_r}"].number_format = INR_NO_DEC
+        ws_hist[f"C{y_r}"].font = font_td
+        ws_hist[f"C{y_r}"].alignment = Alignment(horizontal="right", vertical="center")
 
-        ws_matrix[f"D{y_r}"] = f'=C{y_r}-B{y_r}'
-        ws_matrix[f"D{y_r}"].number_format = INR_NO_DEC
-        ws_matrix[f"D{y_r}"].font = font_td_bold
-        ws_matrix[f"D{y_r}"].alignment = Alignment(horizontal="right", vertical="center")
+        ws_hist[f"D{y_r}"] = f'=C{y_r}-B{y_r}'
+        ws_hist[f"D{y_r}"].number_format = INR_NO_DEC
+        ws_hist[f"D{y_r}"].font = font_td_bold
+        ws_hist[f"D{y_r}"].alignment = Alignment(horizontal="right", vertical="center")
 
-        ws_matrix[f"E{y_r}"] = f'=IF(C{y_r}>0, B{y_r}/C{y_r}, 0)'
-        ws_matrix[f"E{y_r}"].number_format = PCT_FORMAT
-        ws_matrix[f"E{y_r}"].font = font_td
-        ws_matrix[f"E{y_r}"].alignment = Alignment(horizontal="right", vertical="center")
+        ws_hist[f"E{y_r}"] = f'=IF(C{y_r}>0, B{y_r}/C{y_r}, 0)'
+        ws_hist[f"E{y_r}"].number_format = PCT_FORMAT
+        ws_hist[f"E{y_r}"].font = font_td
+        ws_hist[f"E{y_r}"].alignment = Alignment(horizontal="right", vertical="center")
 
-        ws_matrix[f"F{y_r}"] = f'=IF(B{y_r}=0, "⏳ Upcoming", IF(D{y_r}>=0, "🟢 Under Budget", "🔴 Over Budget"))'
-        ws_matrix[f"F{y_r}"].font = font_td
-        ws_matrix[f"F{y_r}"].alignment = Alignment(horizontal="center", vertical="center")
+        ws_hist[f"F{y_r}"] = f'=IF(B{y_r}=0, "⏳ Upcoming", IF(D{y_r}>=0, "🟢 Under Budget", "🔴 Over Budget"))'
+        ws_hist[f"F{y_r}"].font = font_td
+        ws_hist[f"F{y_r}"].alignment = Alignment(horizontal="center", vertical="center")
 
-        ws_matrix[f"G{y_r}"] = "Full 12-Month Live Tracking"
-        ws_matrix[f"G{y_r}"].font = font_tagline
-        ws_matrix[f"G{y_r}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        ws_hist[f"G{y_r}"] = "Full 12-Month Live Tracking"
+        ws_hist[f"G{y_r}"].font = font_tagline
+        ws_hist[f"G{y_r}"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
 
         for col in ["A", "B", "C", "D", "E", "F", "G"]:
-            ws_matrix[f"{col}{y_r}"].border = card_border
-            ws_matrix[f"{col}{y_r}"].fill = y_fill
-        ws_matrix.row_dimensions[y_r].height = 20
+            ws_hist[f"{col}{y_r}"].border = card_border
+            ws_hist[f"{col}{y_r}"].fill = y_fill
+        ws_hist.row_dimensions[y_r].height = 20
 
     # =========================================================================
     # TAB: Dashboard (DYNAMIC CURRENT-MONTH & MULTI-YEAR COMMAND CENTER)
@@ -906,7 +953,7 @@ def build_tracker_workbook(config=None, transactions=None):
         ws_dash.column_dimensions[col].width = width
 
     ws_dash.merge_cells("A1:Q1")
-    ws_dash["A1"] = "💳 EXPENSO — FINANCIAL INTELLIGENCE COMMAND CENTER"
+    ws_dash["A1"] = "🏛️ EXPENSO — FINANCIAL INTELLIGENCE COMMAND CENTER"
     ws_dash["A1"].font = font_brand
     ws_dash["A1"].fill = fill_navy
     ws_dash["A1"].alignment = Alignment(horizontal="center", vertical="center")
@@ -942,14 +989,17 @@ def build_tracker_workbook(config=None, transactions=None):
         cell.fill = fill_white
     ws_dash.row_dimensions[3].height = 22
 
-    # 6 DYNAMIC KPI CARDS (Calculates directly from Category Breakdown row 21 on Dashboard!)
+    # Category Breakdown total row dynamically computed to prevent formula mismatches
+    tot_cat_row = len(user_budget_categories) + 11
+
+    # 6 DYNAMIC KPI CARDS (Calculates directly from Category Breakdown summary on Dashboard!)
     kpi_cards = [
-        ("A", "C", '="💸 " & UPPER(TEXT(TODAY(),"mmmm")) & " TOTAL SPENT"', '=C21', INR_NO_DEC, "⚡ Current Month Outflow", ROSE_500),
-        ("D", "E", "🎯 MONTHLY BUDGET", "=B21", INR_NO_DEC, "📋 ₹1,00,000 / month cap", BLUE_500),
-        ("G", "I", "🛡️ REMAINING BUDGET RUNWAY", "=B21-C21", INR_NO_DEC, "🟢 Remaining Unspent Balance", EMERALD_600),
-        ("J", "K", "📊 BUDGET UTILIZED", "=IF(B21>0, C21/B21, 0)", PCT_FORMAT, "🎯 % of ₹1,00,000 Envelope", VIOLET_500),
-        ("M", "N", "⚡ DAILY BURN RATE", "=IF(DAY(TODAY())>0, C21/DAY(TODAY()), 0)", INR_NO_DEC, "🔥 Daily Outflow Velocity", AMBER_500),
-        ("O", "Q", "⏳ SAFE DAILY RUNWAY", '=IF((DAY(DATE(YEAR(TODAY()), MONTH(TODAY())+1, 1)-1) - DAY(TODAY())) > 0, (B21-C21) / (DAY(DATE(YEAR(TODAY()), MONTH(TODAY())+1, 1)-1) - DAY(TODAY())), (B21-C21))', INR_NO_DEC, "🛡️ Safe Spend / Day Left", EMERALD_600),
+        ("A", "C", '="💸 " & UPPER(TEXT(TODAY(),"mmmm")) & " TOTAL SPENT"', f'=C{tot_cat_row}', INR_NO_DEC, "⚡ Current Month Outflow", ROSE_500),
+        ("D", "E", "🎯 MONTHLY BUDGET", f"=B{tot_cat_row}", INR_NO_DEC, "📋 Monthly Cap Allocation", BLUE_500),
+        ("G", "I", "🛡️ REMAINING BUDGET RUNWAY", f"=B{tot_cat_row}-C{tot_cat_row}", INR_NO_DEC, "🟢 Remaining Unspent Balance", EMERALD_600),
+        ("J", "K", "📊 BUDGET UTILIZED", f"=IF(B{tot_cat_row}>0, C{tot_cat_row}/B{tot_cat_row}, 0)", PCT_FORMAT, "🎯 % of Monthly Budget Envelope", VIOLET_500),
+        ("M", "N", "⚡ DAILY BURN RATE", f"=IF(DAY(TODAY())>0, C{tot_cat_row}/DAY(TODAY()), 0)", INR_NO_DEC, "🔥 Daily Outflow Velocity", AMBER_500),
+        ("O", "Q", "⏳ SAFE DAILY RUNWAY", f'=IF((DAY(DATE(YEAR(TODAY()), MONTH(TODAY())+1, 1)-1) - DAY(TODAY())) > 0, (B{tot_cat_row}-C{tot_cat_row}) / (DAY(DATE(YEAR(TODAY()), MONTH(TODAY())+1, 1)-1) - DAY(TODAY())), (B{tot_cat_row}-C{tot_cat_row}))', INR_NO_DEC, "🛡️ Safe Spend / Day Left", EMERALD_600),
     ]
 
     for start_col, end_col, label, formula, num_fmt, subtext, accent_color in kpi_cards:
@@ -989,6 +1039,7 @@ def build_tracker_workbook(config=None, transactions=None):
     ws_dash.row_dimensions[5].height = 18
     ws_dash.row_dimensions[6].height = 28
     ws_dash.row_dimensions[7].height = 16
+    ws_dash.row_dimensions[8].height = 12  # Symmetrical 1-row gap between KPI cards and Section headers
 
     # SECTION 1 (A:E): Category Spending Breakdown for CURRENT MONTH
     # Pulls directly from Settings_and_Categories & Raw_Expenses!
@@ -1090,10 +1141,10 @@ def build_tracker_workbook(config=None, transactions=None):
         ws_dash[f"G{row_pos}"] = months_short[m_idx - 1]
 
         if m_idx <= 10:
-            # Jan to Oct: Pulls from Monthly_Matrix Section 2 Historical Table (Rows 22 to 31)
-            matrix_hist_r = 21 + m_idx
-            ws_dash[f"H{row_pos}"] = f"=Monthly_Matrix!$B${matrix_hist_r}"
-            ws_dash[f"I{row_pos}"] = f"=Monthly_Matrix!$C${matrix_hist_r}"
+            # Jan to Oct: Pulls from Historical_Archive Section 1 Historical Table (Rows 7 to 16)
+            hist_r = 6 + m_idx
+            ws_dash[f"H{row_pos}"] = f"=Historical_Archive!$B${hist_r}"
+            ws_dash[f"I{row_pos}"] = f"=Historical_Archive!$C${hist_r}"
         elif m_idx == 11:
             # Nov 2026: Upgraded budget ₹1,00,000 + Live Real-Time Spend from Raw_Expenses
             ws_dash[f"H{row_pos}"] = "=Settings_and_Categories!$B$12"
@@ -1180,7 +1231,7 @@ def build_tracker_workbook(config=None, transactions=None):
         acc_fill = fill_row_a if a_offset % 2 == 0 else fill_row_b
         ws_dash[f"M{a_idx}"] = acc
         ws_dash[f"N{a_idx}"] = f'=SUMIFS(Raw_Expenses!$C:$C, Raw_Expenses!$E:$E, M{a_idx}, Raw_Expenses!$H:$H, TEXT(TODAY(),"yyyy-mm"))'
-        ws_dash[f"O{a_idx}"] = f'=IF($C$21>0, N{a_idx}/$C$21, 0)'
+        ws_dash[f"O{a_idx}"] = f'=IF($C${tot_cat_row}>0, N{a_idx}/$C${tot_cat_row}, 0)'
         ws_dash[f"P{a_idx}"] = f'=COUNTIFS(Raw_Expenses!$E:$E, M{a_idx}, Raw_Expenses!$H:$H, TEXT(TODAY(),"yyyy-mm"))'
         ws_dash[f"Q{a_idx}"] = f'=IF(P{a_idx}>0, N{a_idx}/P{a_idx}, 0)'
 
@@ -1201,14 +1252,19 @@ def build_tracker_workbook(config=None, transactions=None):
         ws_dash.row_dimensions[a_idx].height = 20
 
     # =========================================================================
-    # CREDIT LIABILITY & BANK SETTLEMENT RECONCILIATION COMMAND CENTER (Rows 18-24)
+    # CREDIT LIABILITY & BANK SETTLEMENT RECONCILIATION COMMAND CENTER
     # Clear dual visibility:
     # 1. Amount paid by Bank Accounts/Cash (X)
     # 2. Amount paid by Credit Cards (Y) to pay later by Bank
     # 3. Credit Card Bills Settled via Bank (Z)
     # 4. Net Credit Debt Pending to Pay Later (Y - Z)
+    # Dynamic positioning guarantees at least 1 blank row gap after Payment Sources
     # =========================================================================
-    recon_hdr_row = 18
+    sec3a_end_row = 10 + len(user_payment_sources)
+    recon_spacer_row = max(sec3a_end_row + 1, 18)
+    ws_dash.row_dimensions[recon_spacer_row].height = 12
+
+    recon_hdr_row = recon_spacer_row + 1
     ws_dash.merge_cells(f"M{recon_hdr_row}:Q{recon_hdr_row}")
     ws_dash[f"M{recon_hdr_row}"] = "💳 Credit Liability & Bank Settlement Tracker"
     ws_dash[f"M{recon_hdr_row}"].font = font_section
@@ -1217,16 +1273,19 @@ def build_tracker_workbook(config=None, transactions=None):
         ws_dash[f"{get_column_letter(c_i)}{recon_hdr_row}"].border = card_border
     ws_dash.row_dimensions[recon_hdr_row].height = 24
 
-    tot_cat_row = len(user_budget_categories) + 11
+    r_cc_spend = recon_hdr_row + 2
+    r_tot_spend = recon_hdr_row + 3
+    r_cc_settled = recon_hdr_row + 4
     recon_metrics = [
         ("M", "O", "🏦 Direct Bank & Cash Outflows", '=SUMIFS(Raw_Expenses!$C:$C, Raw_Expenses!$E:$E, "🏦*", Raw_Expenses!$H:$H, TEXT(TODAY(),"yyyy-mm")) + SUMIFS(Raw_Expenses!$C:$C, Raw_Expenses!$E:$E, "💵*", Raw_Expenses!$H:$H, TEXT(TODAY(),"yyyy-mm")) + SUMIFS(Raw_Expenses!$C:$C, Raw_Expenses!$E:$E, "📱*", Raw_Expenses!$H:$H, TEXT(TODAY(),"yyyy-mm")) - SUMIFS(Raw_Expenses!$C:$C, Raw_Expenses!$D:$D, "*Bill Settlement*", Raw_Expenses!$H:$H, TEXT(TODAY(),"yyyy-mm"))', INR_NO_DEC, "P", "Q"),
         ("M", "O", "💳 Credit Card Incurred Spends", '=SUMIFS(Raw_Expenses!$C:$C, Raw_Expenses!$E:$E, "💳*", Raw_Expenses!$H:$H, TEXT(TODAY(),"yyyy-mm"))', INR_NO_DEC, "P", "Q"),
         ("M", "O", "⚡ Total True Monthly Spends", f"=C{tot_cat_row}", INR_NO_DEC, "P", "Q"),
         ("M", "O", "🔄 Credit Card Bills Settled via Bank", '=SUMIFS(Raw_Expenses!$C:$C, Raw_Expenses!$D:$D, "*Bill Settlement*", Raw_Expenses!$H:$H, TEXT(TODAY(),"yyyy-mm"))', INR_NO_DEC, "P", "Q"),
-        ("M", "O", "🛡️ Net Credit Debt Pending (Pay Later)", "=P20-P22", INR_NO_DEC, "P", "Q"),
-        ("M", "O", "📊 Credit Spend Share %", "=IF(P21>0, P20/P21, 0)", PCT_FORMAT, "P", "Q")
+        ("M", "O", "🛡️ Net Credit Debt Pending (Pay Later)", f"=P{r_cc_spend}-P{r_cc_settled}", INR_NO_DEC, "P", "Q"),
+        ("M", "O", "📊 Credit Spend Share %", f"=IF(P{r_tot_spend}>0, P{r_cc_spend}/P{r_tot_spend}, 0)", PCT_FORMAT, "P", "Q")
     ]
-    for m_i, (c1, c2, m_name, m_form, m_fmt, c3, c4) in enumerate(recon_metrics, start=19):
+    for m_offset, (c1, c2, m_name, m_form, m_fmt, c3, c4) in enumerate(recon_metrics, start=1):
+        m_i = recon_hdr_row + m_offset
         ws_dash.merge_cells(f"{c1}{m_i}:{c2}{m_i}")
         mc = ws_dash[f"{c1}{m_i}"]
         mc.value = m_name
@@ -1245,14 +1304,23 @@ def build_tracker_workbook(config=None, transactions=None):
         tc.fill = fill_row_a
         ws_dash.row_dimensions[m_i].height = 20
 
+    recon_end_row = recon_hdr_row + len(recon_metrics)
+
     # =========================================================================
     # DYNAMIC LIVE RECENT ACTIVITY FEED (AUTOMATIC REVERSE-CHRONOLOGICAL LOOKUP)
+    # Positions cleanly below all sections with a guaranteed 1-row gap buffer
     # =========================================================================
-    ws_dash.merge_cells("A25:Q25")
-    ws_dash["A25"] = '="⚡ Live Recent Activity Feed (" & TEXT(TODAY(), "mmmm yyyy") & " Entries)"'
-    ws_dash["A25"].font = font_section
-    ws_dash.row_dimensions[25].height = 24
+    max_sec_row = max(tot_cat_row, tot_trend_row, recon_end_row)
+    feed_spacer_row = max_sec_row + 1
+    ws_dash.row_dimensions[feed_spacer_row].height = 16
 
+    feed_hdr_row = feed_spacer_row + 1
+    ws_dash.merge_cells(f"A{feed_hdr_row}:Q{feed_hdr_row}")
+    ws_dash[f"A{feed_hdr_row}"] = '="⚡ Live Recent Activity Feed (" & TEXT(TODAY(), "mmmm yyyy") & " Entries)"'
+    ws_dash[f"A{feed_hdr_row}"].font = font_section
+    ws_dash.row_dimensions[feed_hdr_row].height = 24
+
+    feed_th_row = feed_hdr_row + 1
     recent_headers = [
         ("A", "C", "Expense Date"),
         ("D", "G", "Category Envelope"),
@@ -1261,8 +1329,8 @@ def build_tracker_workbook(config=None, transactions=None):
         ("P", "Q", "Amount (₹)")
     ]
     for c1, c2, title in recent_headers:
-        ws_dash.merge_cells(f"{c1}26:{c2}26")
-        c = ws_dash[f"{c1}26"]
+        ws_dash.merge_cells(f"{c1}{feed_th_row}:{c2}{feed_th_row}")
+        c = ws_dash[f"{c1}{feed_th_row}"]
         c.value = title
         c.font = font_th
         c.fill = fill_subnav
@@ -1270,12 +1338,12 @@ def build_tracker_workbook(config=None, transactions=None):
         col_start = openpyxl.utils.column_index_from_string(c1)
         col_end = openpyxl.utils.column_index_from_string(c2)
         for col_idx in range(col_start, col_end + 1):
-            ws_dash[f"{get_column_letter(col_idx)}26"].border = th_border
-    ws_dash.row_dimensions[26].height = 22
+            ws_dash[f"{get_column_letter(col_idx)}{feed_th_row}"].border = th_border
+    ws_dash.row_dimensions[feed_th_row].height = 22
 
     # Dynamic reverse-chronological lookup formulas for the 6 most recent entries
     for feed_i in range(1, 7):
-        target_r = feed_i + 26
+        target_r = feed_th_row + feed_i
         feed_fill = fill_row_a if feed_i % 2 == 1 else fill_row_b
 
         # A:C Date the expense was done (Newest first, pulled from Raw_Expenses Column B)
@@ -1384,7 +1452,7 @@ def build_tracker_workbook(config=None, transactions=None):
         ws_charts[f"{get_column_letter(c_i)}5"].border = card_border
 
     ws_charts.merge_cells("M5:V5")
-    ws_charts["M5"] = '="Monthly spending outflow vs approved budget cap (₹60,000 Jan-Jun, ₹1,00,000 Jul-Dec)"'
+    ws_charts["M5"] = '="Monthly spending outflow vs approved budget cap trajectory across 12 calendar months"'
     ws_charts["M5"].font = font_kpi_sub
     ws_charts["M5"].fill = fill_card
     ws_charts["M5"].alignment = Alignment(horizontal="center", vertical="center")
@@ -1392,9 +1460,9 @@ def build_tracker_workbook(config=None, transactions=None):
         ws_charts[f"{get_column_letter(c_i)}5"].border = card_border
     ws_charts.row_dimensions[5].height = 18
 
-    # Symmetrical, perfectly calibrated chart dimensions
-    CHART_WIDTH = 15.5
-    CHART_HEIGHT = 8.5
+    # Symmetrical, perfectly calibrated chart dimensions matching merged headers (B4:K4, M4:V4)
+    CHART_WIDTH = 20.2
+    CHART_HEIGHT = 11.2
 
     # Top Chart Plot Area (Rows 6 to 23: 18 rows of height 18)
     for r in range(6, 24):
@@ -1753,8 +1821,12 @@ def build_tracker_workbook(config=None, transactions=None):
             c.fill = fill_total_emerald
         ws_cards.row_dimensions[tot_row].height = 24
 
+    # Spacer row after Zone 1 Total (Guarantees at least 1 blank row gap)
+    z1_spacer_row = tot_row + 1
+    ws_cards.row_dimensions[z1_spacer_row].height = 14
+
     # Zone 2: The 2-Part Payment Strategy
-    z2_title_row = tot_row + 2
+    z2_title_row = z1_spacer_row + 1
     ws_cards.merge_cells(f"A{z2_title_row}:J{z2_title_row}")
     ws_cards[f"A{z2_title_row}"] = "🎯 ZONE 2: THE 2-PART PAYMENT STRATEGY & CYCLE ACTION PLAN (CIBIL SCORE HACK)"
     ws_cards[f"A{z2_title_row}"].font = font_section
@@ -1808,7 +1880,7 @@ def build_tracker_workbook(config=None, transactions=None):
             cell.border = card_border
             cell.fill = fill_row_a
         ws_cards.row_dimensions[r].height = 24
-        z3_title_row = z2_start_row + 2
+        z2_end_row = r
     else:
         for i, card in enumerate(configured_cards):
             r = z2_start_row + i
@@ -1869,8 +1941,14 @@ def build_tracker_workbook(config=None, transactions=None):
                 cell.border = card_border
                 cell.fill = card_fill
             ws_cards.row_dimensions[r].height = 22
+        z2_end_row = z2_start_row + len(configured_cards) - 1
 
-        z3_title_row = z2_start_row + len(configured_cards) + 1
+    # Spacer row after Zone 2 (Guarantees at least 1 blank row gap)
+    z2_spacer_row = z2_end_row + 1
+    ws_cards.row_dimensions[z2_spacer_row].height = 14
+
+    # Zone 3: Dedicated Credit Cards Transaction Feed
+    z3_title_row = z2_spacer_row + 1
     ws_cards.merge_cells(f"A{z3_title_row}:H{z3_title_row}")
     ws_cards[f"A{z3_title_row}"] = "📜 ZONE 3: DEDICATED CREDIT CARDS TRANSACTION FEED"
     ws_cards[f"A{z3_title_row}"].font = font_section
@@ -1953,8 +2031,8 @@ def build_tracker_workbook(config=None, transactions=None):
             ws_cards[f"{get_column_letter(c_i)}{curr_r}"].fill = fill_row_a
         ws_cards.row_dimensions[curr_r].height = 24
 
-    # Reorder sheets for clean 6-tab browsing (NO Budget_vs_Actual)
-    desired_order = ['Dashboard', 'Visual_Charts', 'Credit_Cards', 'Raw_Expenses', 'Monthly_Matrix', 'Settings_and_Categories']
+    # Reorder sheets for clean 7-tab browsing
+    desired_order = ['Dashboard', 'Visual_Charts', 'Credit_Cards', 'Raw_Expenses', 'Monthly_Matrix', 'Historical_Archive', 'Settings_and_Categories']
     wb._sheets = [wb[s] for s in desired_order if s in wb.sheetnames]
 
 
@@ -1962,7 +2040,7 @@ def build_tracker_workbook(config=None, transactions=None):
 
 def generate_blank_tracker(target_file="Expenso_Master_Tracker.xlsx", config=None):
     """
-    FUNCTION A: Creates the complete 6-sheet Excel structure WITHOUT any transactions.
+    FUNCTION A: Creates the complete 7-sheet Excel structure WITHOUT any transactions.
     Leaves Raw_Expenses with headers only (max_row = 1).
     """
     if os.path.exists(target_file):
@@ -1982,7 +2060,7 @@ def generate_blank_tracker(target_file="Expenso_Master_Tracker.xlsx", config=Non
 
 def generate_populated_tracker(target_file="Expenso_Master_Tracker.xlsx", config=None, transactions=None, source_file=None):
     """
-    FUNCTION B: Creates the complete 6-sheet Excel structure and POPULATES it with transactions.
+    FUNCTION B: Creates the complete 7-sheet Excel structure and POPULATES it with transactions.
     Preserves all existing data and creates safety backup.
     """
     if transactions is None:

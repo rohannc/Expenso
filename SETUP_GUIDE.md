@@ -32,7 +32,7 @@ Project Expense Tracker/
 +-- setup_ui.py                      Local web server hosting the visual setup wizard
 +-- setup_wizard.html                Visual dark-mode onboarding wizard UI
 +-- setup_wizard.py                  Interactive terminal CLI onboarding wizard
-+-- Expenso_Master_Tracker.xlsx      Generated 6-sheet production Excel workbook (git-ignored)
++-- Expenso_Master_Tracker.xlsx      Generated 7-sheet production Excel workbook (git-ignored)
 ```
 
 ---

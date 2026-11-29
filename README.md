@@ -36,7 +36,7 @@ Project Expense Tracker/
 +-- setup_ui.py                      Local web server hosting the visual setup wizard
 +-- setup_wizard.html                Visual dark-mode onboarding wizard user interface
 +-- setup_wizard.py                  Interactive terminal CLI onboarding wizard
-+-- Expenso_Master_Tracker.xlsx      Generated 6-sheet production Excel workbook (git-ignored)
++-- Expenso_Master_Tracker.xlsx      Generated 7-sheet production Excel workbook (git-ignored)
 ```
 
 ---
@@ -55,13 +55,14 @@ Project Expense Tracker/
    • Interactive date picker with Quick Day Chips (Today, Yesterday, 2 Days Ago) and 2D Calendar Matrix
    • Real-time error boundary HUD and accidental double-tap submission prevention
 
-2. **Executive 16:9 Widescreen Google Sheet Tracker (6 Tabs)**
-   • 6 dedicated, cleanly separated tabs with zero clutter and zero overlapping charts
-   • Dashboard with 16:9 widescreen layout (Cols A through Q) featuring 6 KPI summary cards and the Credit Liability and Bank Settlement Tracker
-   • Visual Charts tab with 2x2 analytical chart grid (15.5cm x 8.5cm symmetrical layout)
+2. **Executive 16:9 Widescreen Google Sheet Tracker (7 Tabs)**
+   • 7 dedicated, cleanly separated tabs with zero clutter and zero overlapping charts
+   • Dashboard featuring executive command center banner (🏛️), 16:9 widescreen layout (Cols A through Q), 6 KPI summary cards, and the Credit Liability and Bank Settlement Tracker
+   • Visual Charts tab with 2x2 analytical chart grid (20.2cm x 11.2cm symmetrical widescreen layout matching heading banners)
    • Dedicated Credit Cards tab with 3 specialized intelligence zones (CIBIL monitor, Dual Payment Strategies, and dedicated transaction feed)
    • Raw Expenses tab storing complete chronological transactions with native data validation dropdowns
-   • Monthly Matrix with 3 sections: full calendar year category distribution (Jan–Dec), historical spend ledger, and multi-year archive
+   • Monthly Matrix dedicated to the 12-month category spending distribution and real-time live envelope allocation
+   • Historical Archive tab housing pre-Expenso monthly spends (Jan–Oct 2026) and multi-year ledger archive
    • Settings and Categories tab with Column F categorizing every account into Bank Account, Credit, or Wallet
 
 3. **Google Calendar Automated Reminder Engine (Zero Cost)**
@@ -80,12 +81,13 @@ Project Expense Tracker/
 
 ---
 
-## 🗂️ 6-Tab Workbook Architecture
+## 🗂️ 7-Tab Workbook Architecture
 
-The master workbook (`Expenso_Master_Tracker.xlsx`) contains 6 specialized tabs:
+The master workbook (`Expenso_Master_Tracker.xlsx`) contains 7 specialized tabs:
 
 • **01. Dashboard**
   Widescreen command center displaying:
+  • Executive command center branding banner (🏛️ EXPENSO — FINANCIAL INTELLIGENCE COMMAND CENTER).
   • 6 KPI summary cards: Total Spent, Active Monthly Budget, Remaining Runway, Budget Utilized %, Daily Burn Rate, and Safe Daily Runway.
   • Clean Context Bar in Row 3 displaying the active calendar month.
   • Section 1: Budget vs Actual Envelope Breakdown for active month.
@@ -97,40 +99,41 @@ The master workbook (`Expenso_Master_Tracker.xlsx`) contains 6 specialized tabs:
     • Credit Card Bills Settled via Bank (Bill payments transferred from bank account to credit cards)
     • Net Credit Liability Pending (Current unsettled credit debt to pay later from bank)
     • Credit Spend Share %
-  • Dynamic Live Recent Activity Feed starting at Row 25.
+  • Dynamic Live Recent Activity Feed dynamically positioned below all summary sections with a guaranteed 1-row gap buffer.
 
 • **02. Visual_Charts**
-  Executive 2x2 grid housing 4 connected analytical charts perfectly sized (15.5cm x 8.5cm) with dedicated spacer rows guaranteeing zero overlap:
+  Executive 2x2 grid housing 4 connected analytical charts perfectly sized (20.2cm x 11.2cm matching the merged section heading banners B4:K4 and M4:V4) with dedicated spacer rows guaranteeing zero overlap:
   • Chart 01: Current Month Category Expense Allocation (Donut Chart)
   • Chart 02: 12-Month Spending vs Approved Budget Cap Trajectory (Bar Chart)
-  • Chart 03: Payment Channel Outflow Distribution: Bank vs Credit vs Cash (Donut Chart)
-  • Chart 04: Top 5 Highest Expense Categories Year-to-Date (Horizontal Bar Chart)
+  • Chart 03: Payment Channel Outflow Distribution: Bank vs Credit vs Cash (Bar Chart)
+  • Chart 04: 12-Month Remaining Budget Runway Trajectory (Line Chart)
 
 • **03. Credit_Cards (Executive Credit Card Intelligence & CIBIL Strategy)**
   Designed for credit optimization with three specialized zones:
   • **Zone 1: Active Credit Cards & Live CUR Monitor**
-    Live spend tracking from `Raw_Expenses`, available credit, real-time Credit Utilization Ratio (CUR %), CIBIL health status (`🟢 Optimal (<15%)`, `🟡 Caution (15-30%)`, `🔴 High Risk (>30%)`), 30% safe spend caps, 15% optimal targets, statement generation date, and payment due date. Includes a Portfolio Total summary row.
+    Live spend tracking from `Raw_Expenses`, available credit, real-time Credit Utilization Ratio (CUR %), CIBIL health status (`🟢 Optimal (<15%)`, `🟡 Caution (15-30%)`, `🔴 High Risk (>30%)`), 30% safe spend caps, 15% optimal targets, statement generation date, and payment due date. Includes a Portfolio Total summary row and a dedicated spacer row.
   • **Zone 2: 2-Part Payment Strategy & Cycle Action Plan**
     Presents two distinct strategy options side-by-side for every card:
     • **Option 1 (The 2-Part Strategy)**: Pre-pays mid-cycle balance 3 days before statement generation so reported CUR stays under 15%, then clears remaining balance 3 days before due date for zero interest.
     • **Option 2 (The Single-Payment Optimizer)**: Automatically computes the single best date to pay:
       • If Current Spends > 15% Limit: Best Single Date is 3 days before Statement Date (settles 100% of balance early to report near-zero CUR to CIBIL and protect credit score).
       • If Current Spends <= 15% Limit: Best Single Date is 3 days before Due Date (maximizes liquidity and interest-free period since CUR is already safe).
+    Includes a dedicated spacer row below Zone 2 guaranteeing that adding cards never collides with Zone 3.
   • **Zone 3: Dedicated Credit Card Transaction Feed**
     Filtered chronological record of all credit card transactions, preserving timestamp, date, amount, category, card used, and description. Displays a clean empty-state notice when no card transactions have been logged.
 
 • **04. Raw_Expenses**
   Chronological master ledger of all recorded expenses. Columns: Submission Time Stamp, Date, Amount (₹), Category, Payment Mode / Bank, Description, Tags, Month_Year. Features native data validation dropdowns in Category (Col D) and Payment Account (Col E).
 
-• **05. Monthly_Matrix (Multi-Section Intelligence Center)**
-  • **Section 1: Detailed Category Budget Distribution (Full Calendar Year)**
-    Full 12 calendar months (January through December) with real-time SUMIFS tracking for each category envelope, tracked total, and monthly average.
-  • **Section 2: Historical Monthly Spends & Budget Caps**
-    Preserves past monthly spending totals and notes.
-  • **Section 3: Multi-Year Annual Performance Archive**
-    Consolidates historical spends and live Expenso tracking year-over-year into a perpetual annual ledger.
+• **05. Monthly_Matrix (12-Month Category Spending Distribution)**
+  Dedicated exclusively to the rolling 12-month category budget matrix (January through December) with real-time live SUMIFS tracking for each budget category envelope, Tracked Total (₹), Monthly Avg (₹), Monthly Budget Cap, and Remaining Budget Variance.
 
-• **06. Settings_and_Categories**
+• **06. Historical_Archive (Pre-Expenso Monthly Spends & Annual Archive)**
+  Dedicated historical and multi-year ledger tab containing:
+  • **Section 1: 2026 Historical Monthly Spends & Budget Caps (Jan 2026 – Oct 2026)**: Preserves past monthly spending totals, budgets, variances, % spent, and tracking notes.
+  • **Section 2: Multi-Year Annual Performance Archive**: Consolidates historical spend totals and live Expenso tracking year-over-year into a perpetual annual performance ledger.
+
+• **07. Settings_and_Categories**
   Configuration control center holding category budget caps, registered payment sources, active calendar year, currency formatting, and Column F categorizing every account into Bank Account, Credit, or Wallet.
 
 ---
@@ -208,7 +211,7 @@ If you have historical transactions from bank statements or existing spreadsheet
 The Python generation engine in `generate_tracker.py` builds the pristine production workbook:
 
 ### Function A: `generate_blank_tracker(target_file, config)`
-• **Purpose**: Generates the complete 6-sheet Excel workbook structure WITHOUT any transactions.
+• **Purpose**: Generates the complete 7-sheet Excel workbook structure WITHOUT any transactions.
 • **State**: `Raw_Expenses` contains only Row 1 headers (max_row = 1). `Credit_Cards` Zone 3 displays a clean empty-state notice. All formulas, charts, and categories are ready to evaluate.
 • **CLI Command**:
   ```bash
@@ -216,7 +219,7 @@ The Python generation engine in `generate_tracker.py` builds the pristine produc
   ```
 
 ### Function B: `generate_populated_tracker(target_file, config, transactions, source_file)`
-• **Purpose**: Builds the complete 6-sheet Excel workbook and POPULATES it with all existing transactions.
+• **Purpose**: Builds the complete 7-sheet Excel workbook and POPULATES it with all existing transactions.
 • **State**: `Raw_Expenses` is filled with transaction rows with alternating row colors and number formats. `Credit_Cards` Zone 3 contains card-specific transactions. Automatically creates a safety backup in `data/archive_backups/`.
 • **CLI Command**:
   ```bash
