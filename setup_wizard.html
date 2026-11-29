@@ -1,0 +1,1206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Expenso — Setup & Personalization Wizard</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #070b14;
+      color: #f1f5f9;
+    }
+    .brand-font {
+      font-family: 'Poppins', sans-serif;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.75);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(51, 65, 85, 0.5);
+    }
+    .glass-card {
+      background: rgba(30, 41, 59, 0.5);
+      border: 1px solid rgba(71, 85, 105, 0.35);
+    }
+    .input-dark {
+      background: #0b1120;
+      border: 1px solid rgba(71, 85, 105, 0.6);
+      color: #ffffff;
+      transition: all 0.2s ease;
+    }
+    .input-dark:focus {
+      outline: none;
+      border-color: #10b981;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+    }
+    /* Hide up/down arrows on number inputs */
+    input::-webkit-outer-spin-button,
+    input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type=number] {
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
+    /* FinTech Dark Theme Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(51, 65, 85, 0.6);
+      border-radius: 9999px;
+      transition: background 0.2s ease;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #10b981;
+    }
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(51, 65, 85, 0.6) rgba(15, 23, 42, 0.4);
+    }
+  </style>
+</head>
+<body class="min-h-screen py-8 px-4 flex flex-col items-center justify-center">
+
+  <div class="max-w-3xl w-full space-y-6">
+
+    <!-- Brand Header -->
+    <div class="text-center space-y-2">
+      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+        <span class="text-xs">⚡</span>
+        <span>FinTech Personal Finance Engine</span>
+      </div>
+      <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight brand-font text-white flex items-center justify-center gap-2.5">
+        <span class="w-9 h-9 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 inline-flex items-center justify-center text-lg shrink-0">💳</span>
+        <span>Expenso Setup Wizard</span>
+      </h1>
+      <p class="text-sm text-slate-400 max-w-xl mx-auto">
+        Personalize your expense categories, monthly budget caps, bank accounts, and credit card CIBIL strategy before generating your workbook.
+      </p>
+    </div>
+
+    <!-- Stepper Navigation -->
+    <div class="glass-panel rounded-2xl p-4 flex items-center justify-between text-xs font-bold">
+      <button type="button" onclick="goToStep(1)" id="stepTab1" class="flex items-center gap-2 text-emerald-400 transition-colors">
+        <span class="w-6 h-6 rounded-full bg-emerald-500 text-slate-900 flex items-center justify-center font-extrabold text-[11px]">1</span>
+        <span>Profile</span>
+      </button>
+      <div class="h-[1px] w-8 sm:w-16 bg-slate-700"></div>
+      <button type="button" onclick="goToStep(2)" id="stepTab2" class="flex items-center gap-2 text-slate-400 hover:text-white transition-colors">
+        <span class="w-6 h-6 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center font-extrabold text-[11px]">2</span>
+        <span>Categories & Budgets</span>
+      </button>
+      <div class="h-[1px] w-8 sm:w-16 bg-slate-700"></div>
+      <button type="button" onclick="goToStep(3)" id="stepTab3" class="flex items-center gap-2 text-slate-400 hover:text-white transition-colors">
+        <span class="w-6 h-6 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center font-extrabold text-[11px]">3</span>
+        <span>Accounts & Cards</span>
+      </button>
+      <div class="h-[1px] w-8 sm:w-16 bg-slate-700"></div>
+      <button type="button" onclick="goToStep(4)" id="stepTab4" class="flex items-center gap-2 text-slate-400 hover:text-white transition-colors">
+        <span class="w-6 h-6 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center font-extrabold text-[11px]">4</span>
+        <span>Generate</span>
+      </button>
+    </div>
+
+    <!-- Main Wizard Card -->
+    <div class="glass-panel rounded-3xl p-6 sm:p-8 shadow-2xl relative">
+
+      <!-- STEP 1: Personal Profile & Currency -->
+      <div id="stepContainer1" class="space-y-6">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center gap-2.5">
+            <span class="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 inline-flex items-center justify-center text-sm shrink-0">👤</span>
+            <span>Personal Profile & Currency</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-1">Configure your tracker display name and confirm your Indian Rupee accounting parameters.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1.5 uppercase tracking-wider">Your Name / Title</label>
+            <input type="text" id="inputUserName" value="" placeholder="e.g. Your Name"
+                   class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm font-semibold">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1.5 uppercase tracking-wider">Active Calendar Year</label>
+            <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" id="inputActiveYear" value="2026"
+                   class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm font-semibold">
+          </div>
+        </div>
+
+        <!-- Currency & Financial Standards Configuration Card -->
+        <div class="p-5 rounded-2xl glass-card space-y-4 border border-slate-700/60">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span id="selectedCurrencyIcon" class="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center font-black text-sm">₹</span>
+              <div>
+                <h3 class="text-xs font-bold text-white uppercase tracking-wider">Currency & Number Formatting</h3>
+                <p class="text-[11px] text-slate-400">Configure your base currency and numbering convention</p>
+              </div>
+            </div>
+            <span id="formatBadge" class="self-start sm:self-auto px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold uppercase tracking-wider">
+              Indian Lakhs (₹ INR)
+            </span>
+          </div>
+
+          <!-- Currency Presets Grid -->
+          <div>
+            <label class="block text-[11px] font-bold text-slate-300 mb-1.5 uppercase tracking-wider">Base Currency</label>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2" id="currencyPresetButtons">
+              <button type="button" onclick="selectCurrencyPreset('INR')" id="curBtn_INR" class="px-3 py-2.5 rounded-xl text-xs font-bold border transition-all flex items-center justify-center bg-emerald-500/20 border-emerald-500 text-emerald-300 shadow-sm">
+                <span>₹ INR</span>
+              </button>
+              <button type="button" onclick="selectCurrencyPreset('USD')" id="curBtn_USD" class="px-3 py-2.5 rounded-xl text-xs font-bold border transition-all flex items-center justify-center bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500">
+                <span>$ USD</span>
+              </button>
+              <button type="button" onclick="selectCurrencyPreset('EUR')" id="curBtn_EUR" class="px-3 py-2.5 rounded-xl text-xs font-bold border transition-all flex items-center justify-center bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500">
+                <span>€ EUR</span>
+              </button>
+              <button type="button" onclick="selectCurrencyPreset('GBP')" id="curBtn_GBP" class="px-3 py-2.5 rounded-xl text-xs font-bold border transition-all flex items-center justify-center bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500">
+                <span>£ GBP</span>
+              </button>
+              <button type="button" onclick="selectCurrencyPreset('CUSTOM')" id="curBtn_CUSTOM" class="px-3 py-2.5 rounded-xl text-xs font-bold border transition-all flex items-center justify-center bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500">
+                <span>Custom</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Custom Currency Inputs (Hidden by default) -->
+          <div id="customCurrencyContainer" class="hidden grid grid-cols-2 gap-3 pt-1">
+            <div>
+              <label class="block text-[10px] font-bold text-slate-400 mb-1 uppercase tracking-wider">Custom Symbol</label>
+              <input type="text" id="inputCustomSymbol" value="₹" oninput="onCustomCurrencyChange()" placeholder="e.g. ¥, C$, AED"
+                     class="input-dark w-full px-3 py-2 rounded-xl text-xs font-semibold text-center">
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-400 mb-1 uppercase tracking-wider">Custom Code</label>
+              <input type="text" id="inputCustomCode" value="INR" oninput="onCustomCurrencyChange()" placeholder="e.g. JPY, CAD, AED"
+                     class="input-dark w-full px-3 py-2 rounded-xl text-xs font-semibold text-center uppercase">
+            </div>
+          </div>
+
+          <!-- Number Formatting System (Indian vs International) -->
+          <div>
+            <label class="block text-[11px] font-bold text-slate-300 mb-1.5 uppercase tracking-wider">Numbering Convention</label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label id="lblSystemIndian" class="p-3 rounded-xl border border-emerald-500/50 bg-emerald-500/10 flex items-start gap-3 cursor-pointer transition-all">
+                <input type="radio" name="numSystem" value="indian" checked onchange="onNumberSystemChange('indian')" class="mt-0.5 text-emerald-500 focus:ring-0">
+                <div class="space-y-0.5">
+                  <div class="text-xs font-bold text-white flex items-center gap-1.5">
+                    <span>Indian System</span>
+                    <span class="text-[10px] text-emerald-400 font-semibold">(Lakhs & Crores)</span>
+                  </div>
+                  <div class="text-[11px] text-slate-400">Grouping: 3, 2, 2 digits (e.g. 1,00,000)</div>
+                </div>
+              </label>
+
+              <label id="lblSystemInternational" class="p-3 rounded-xl border border-slate-700 bg-slate-900/60 flex items-start gap-3 cursor-pointer transition-all hover:border-slate-600">
+                <input type="radio" name="numSystem" value="international" onchange="onNumberSystemChange('international')" class="mt-0.5 text-emerald-500 focus:ring-0">
+                <div class="space-y-0.5">
+                  <div class="text-xs font-bold text-white flex items-center gap-1.5">
+                    <span>International System</span>
+                    <span class="text-[10px] text-blue-400 font-semibold">(Millions & Billions)</span>
+                  </div>
+                  <div class="text-[11px] text-slate-400">Grouping: 3, 3 digits (e.g. 100,000)</div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- Live Spreadsheet Format Preview Box -->
+          <div class="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between">
+            <div>
+              <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Live Spreadsheet Format Preview</span>
+              <span class="text-xs text-slate-300">How sample amounts will appear in your workbook:</span>
+            </div>
+            <div class="text-right">
+              <span id="liveCurrencyFormatPreview" class="text-base font-extrabold text-emerald-400 brand-font">₹1,25,000.50</span>
+              <span id="liveCurrencyFormatCode" class="text-[10px] text-slate-500 block font-mono">"₹"#,##,##0.00</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-4 flex justify-end">
+          <button type="button" onclick="goToStep(2)" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-emerald-600/30 hover:shadow-emerald-500/40 transition-all transform hover:-translate-y-0.5 active:translate-y-0">
+            <span>Next: Categories & Budgets</span>
+            <span>→</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- STEP 2: Categories & Monthly Budgets -->
+      <div id="stepContainer2" class="space-y-6 hidden">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-xl font-bold text-white flex items-center gap-2.5">
+              <span class="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 inline-flex items-center justify-center text-sm shrink-0">🎯</span>
+              <span>Expense Categories & Budgets</span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-1">Set monthly budget envelopes. Add or customize categories as needed.</p>
+          </div>
+          <button type="button" onclick="addNewCategoryRow()" class="self-start sm:self-auto px-3.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs flex items-center gap-1.5 transition-all">
+            <span>+ Add Category</span>
+          </button>
+        </div>
+
+        <!-- Live Budget Total Counter -->
+        <div class="p-4 rounded-2xl bg-gradient-to-r from-slate-900 to-emerald-950/40 border border-emerald-500/30 flex items-center justify-between">
+          <div>
+            <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Total Monthly Approved Budget</span>
+            <span class="text-xs text-slate-300">Sum of all active envelope caps</span>
+          </div>
+          <div class="text-right">
+            <span id="liveTotalBudgetDisplay" class="text-2xl font-black text-emerald-400 brand-font">₹0</span>
+            <span class="text-[10px] text-slate-400 block font-semibold">per month</span>
+          </div>
+        </div>
+
+        <!-- Category Rows Container -->
+        <div id="categoriesList" class="space-y-2.5 max-h-[380px] overflow-y-auto pr-2 custom-scrollbar">
+          <!-- Dynamically populated -->
+        </div>
+
+        <div class="pt-4 flex items-center justify-between">
+          <button type="button" onclick="goToStep(1)" class="px-5 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/80 hover:border-slate-600 text-slate-300 hover:text-white font-bold text-xs flex items-center gap-2 transition-all shadow-md">
+            <span>←</span>
+            <span>Back</span>
+          </button>
+          <button type="button" onclick="goToStep(3)" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-emerald-600/30 hover:shadow-emerald-500/40 transition-all transform hover:-translate-y-0.5 active:translate-y-0">
+            <span>Next: Accounts & Cards</span>
+            <span>→</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- STEP 3: Accounts & Credit Cards (3 Categories) -->
+      <div id="stepContainer3" class="space-y-6 hidden">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center gap-2.5">
+            <span class="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 inline-flex items-center justify-center text-sm shrink-0">💳</span>
+            <span>Payment Accounts (3 Categories)</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-1">Configure your Bank Accounts, Credit Cards, and Wallets to enable CIBIL score optimization.</p>
+        </div>
+
+        <!-- Sub-tabs for the 3 Categories -->
+        <div class="flex rounded-xl bg-[#0b1120] p-1 border border-slate-800 text-xs font-bold">
+          <button type="button" onclick="switchAccountSubTab('banks')" id="subTabBanks" class="flex-1 py-2 rounded-lg bg-emerald-600 text-white transition-all flex items-center justify-center gap-1.5">
+            <span class="text-xs">🏦</span> <span>Bank Accounts</span>
+          </button>
+          <button type="button" onclick="switchAccountSubTab('credit')" id="subTabCredit" class="flex-1 py-2 rounded-lg text-slate-400 hover:text-white transition-all flex items-center justify-center gap-1.5">
+            <span class="text-xs">💳</span> <span>Credit Cards</span>
+          </button>
+          <button type="button" onclick="switchAccountSubTab('wallets')" id="subTabWallets" class="flex-1 py-2 rounded-lg text-slate-400 hover:text-white transition-all flex items-center justify-center gap-1.5">
+            <span class="text-xs">💵</span> <span>Wallets & Cash</span>
+          </button>
+        </div>
+
+        <!-- Bank Accounts Sub-Panel -->
+        <div id="subPanelBanks" class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-300 uppercase tracking-wider">Active Savings / Current Banks</span>
+            <button type="button" onclick="addBankRow()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-emerald-400 border border-slate-700">
+              + Add Bank
+            </button>
+          </div>
+          <div id="banksList" class="space-y-2"></div>
+        </div>
+
+        <!-- Credit Cards Sub-Panel -->
+        <div id="subPanelCredit" class="space-y-4 hidden">
+          <div class="flex items-center justify-between">
+            <div>
+              <span class="text-xs font-bold text-slate-300 uppercase tracking-wider block">Credit Cards & Pay Later Facilities</span>
+              <span class="text-[11px] text-slate-400">Statement date determines CIBIL reporting; Due date determines interest deadline.</span>
+            </div>
+            <button type="button" onclick="addCreditCardRow()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-blue-400 border border-slate-700 shrink-0">
+              + Add Card
+            </button>
+          </div>
+
+          <!-- Automated CIBIL Strategy Badges -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-700/60 space-y-1">
+              <div class="flex items-center gap-2 text-xs font-bold text-emerald-400">
+                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                <span>Option 1: 2-Part Pre-Payment</span>
+              </div>
+              <p class="text-[11px] text-slate-400 leading-relaxed">
+                Pre-pay mid-cycle before statement date to lock CIBIL CUR under 15%, then clear balance before due date.
+              </p>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-700/60 space-y-1">
+              <div class="flex items-center gap-2 text-xs font-bold text-cyan-400">
+                <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                <span>Option 2: Single-Payment Optimizer</span>
+              </div>
+              <p class="text-[11px] text-slate-400 leading-relaxed">
+                Automatically calculates the single best settlement date based on active utilization and liquidity.
+              </p>
+            </div>
+          </div>
+
+          <div id="creditCardsList" class="space-y-3"></div>
+        </div>
+
+        <!-- Wallets Sub-Panel -->
+        <div id="subPanelWallets" class="space-y-3 hidden">
+          <div class="flex items-center justify-between">
+            <div>
+              <span class="text-xs font-bold text-slate-300 uppercase tracking-wider block">Wallets & Physical Reserves</span>
+              <span class="text-[11px] text-slate-400">Prepaid payment modes, UPI wallets, or cash reserves</span>
+            </div>
+            <button type="button" onclick="addWalletRow()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-amber-400 border border-slate-700 shrink-0">
+              + Add Wallet
+            </button>
+          </div>
+          <div id="walletsList" class="space-y-2"></div>
+        </div>
+
+        <div class="pt-4 flex items-center justify-between">
+          <button type="button" onclick="goToStep(2)" class="px-5 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/80 hover:border-slate-600 text-slate-300 hover:text-white font-bold text-xs flex items-center gap-2 transition-all shadow-md">
+            <span>←</span>
+            <span>Back</span>
+          </button>
+          <button type="button" onclick="goToStep(4)" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-emerald-600/30 hover:shadow-emerald-500/40 transition-all transform hover:-translate-y-0.5 active:translate-y-0">
+            <span>Next: Review & Generate</span>
+            <span>→</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- STEP 4: Review, Save & Generate Workbook -->
+      <div id="stepContainer4" class="space-y-6 hidden">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center gap-2.5">
+            <span class="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 inline-flex items-center justify-center text-sm shrink-0">🚀</span>
+            <span>Review & Generate Tracker</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-1">Review your financial structure and compile your clean production Excel workbook.</p>
+        </div>
+
+        <!-- Summary Badge Grid -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+          <div class="p-3 rounded-2xl glass-card">
+            <span class="text-[10px] text-slate-400 font-bold uppercase block">Categories</span>
+            <span id="sumCatCount" class="text-xl font-black text-emerald-400">0</span>
+          </div>
+          <div class="p-3 rounded-2xl glass-card">
+            <span class="text-[10px] text-slate-400 font-bold uppercase block">Monthly Cap</span>
+            <span id="sumBudgetTotal" class="text-xl font-black text-emerald-400">₹0</span>
+          </div>
+          <div class="p-3 rounded-2xl glass-card">
+            <span class="text-[10px] text-slate-400 font-bold uppercase block">Bank Accounts</span>
+            <span id="sumBankCount" class="text-xl font-black text-blue-400">0</span>
+          </div>
+          <div class="p-3 rounded-2xl glass-card">
+            <span class="text-[10px] text-slate-400 font-bold uppercase block">Credit Cards</span>
+            <span id="sumCardCount" class="text-xl font-black text-purple-400">0</span>
+          </div>
+        </div>
+
+        <!-- Clean Production Workbook Notice -->
+        <div class="p-4 rounded-2xl bg-gradient-to-r from-emerald-950/30 to-slate-900 border border-emerald-500/30 flex items-start gap-3.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center font-bold text-base shrink-0">
+            ✨
+          </div>
+          <div class="space-y-1">
+            <span class="font-bold text-sm text-white block">Ready to Build Clean Production Workbook</span>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Expenso will compile a pristine 6-sheet Excel workbook (<b class="text-emerald-400">Expenso_Master_Tracker.xlsx</b>) containing your personalized category envelopes, monthly budget formulas, payment accounts, and credit card strategies, initialized with 0 transactions for clean onboarding.
+            </p>
+          </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="space-y-3 pt-2">
+          <button type="button" onclick="executeSaveAndGenerate()" id="btnGenerate"
+                  class="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-sm sm:text-base tracking-wide shadow-xl shadow-emerald-600/35 hover:shadow-emerald-500/45 flex items-center justify-center gap-2.5 transition-all transform hover:-translate-y-0.5 active:translate-y-0">
+            <span>📥 Download Clean Expenso Workbook (.xlsx)</span>
+          </button>
+
+          <div class="flex items-center justify-center gap-3 text-xs">
+            <button type="button" onclick="copyConfigJson()" class="text-slate-400 hover:text-blue-400 font-bold flex items-center gap-1.5 transition-colors">
+              <span>📋 Copy Settings JSON</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Status Toast -->
+        <div id="statusNotification" class="hidden p-4 rounded-2xl text-xs font-bold text-center transition-all"></div>
+
+        <!-- Comprehensive Step-by-Step Google Sheets Setup Guide -->
+        <div id="setupGuideSection" class="hidden mt-6 space-y-4 pt-6 border-t border-slate-800">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center text-base shrink-0">
+              🚀
+            </div>
+            <div>
+              <h4 class="font-extrabold text-sm text-white">Next Steps: Complete Your Cloud Setup</h4>
+              <p class="text-[11px] text-slate-400">Follow these 4 simple steps to activate Expenso on Google Sheets & mobile</p>
+            </div>
+          </div>
+
+          <!-- Step 1 Card -->
+          <div class="p-4 rounded-2xl glass-card space-y-2 border border-slate-700/60 hover:border-emerald-500/40 transition-all">
+            <div class="flex items-center gap-2.5">
+              <span class="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 font-extrabold text-xs flex items-center justify-center shrink-0">1</span>
+              <span class="font-bold text-xs text-white">Upload to Google Drive</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed pl-9">
+              Open <a href="https://drive.google.com" target="_blank" class="text-emerald-400 underline font-semibold hover:text-emerald-300">Google Drive</a> in your browser. Drag and drop your downloaded <code class="px-1.5 py-0.5 rounded bg-slate-900 text-emerald-300 font-mono text-[11px]">Expenso_Master_Tracker.xlsx</code> into your preferred folder (such as <i>Personal Finance</i>).
+            </p>
+          </div>
+
+          <!-- Step 2 Card -->
+          <div class="p-4 rounded-2xl glass-card space-y-2 border border-slate-700/60 hover:border-blue-500/40 transition-all">
+            <div class="flex items-center gap-2.5">
+              <span class="w-7 h-7 rounded-lg bg-blue-500/20 text-blue-400 font-extrabold text-xs flex items-center justify-center shrink-0">2</span>
+              <span class="font-bold text-xs text-white">Save as Native Google Sheets</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed pl-9">
+              Double-click the file in Google Drive. Once previewed, click <b class="text-white">File → Save as Google Sheets</b> from the top menu. This creates a cloud-native sheet where all dynamic formulas (<code class="text-blue-300">=SUMIFS</code>, active month switcher, KPI cards, visual charts, and validation dropdowns) run natively.
+            </p>
+          </div>
+
+          <!-- Step 3 Card -->
+          <div class="p-4 rounded-2xl glass-card space-y-2 border border-slate-700/60 hover:border-purple-500/40 transition-all">
+            <div class="flex items-center gap-2.5">
+              <span class="w-7 h-7 rounded-lg bg-purple-500/20 text-purple-400 font-extrabold text-xs flex items-center justify-center shrink-0">3</span>
+              <span class="font-bold text-xs text-white">Connect Automation & Daily Due Date Alerts</span>
+              <span class="text-[10px] text-purple-400 font-semibold px-2 py-0.5 rounded-lg bg-purple-500/10 border border-purple-500/20 ml-auto">Optional</span>
+            </div>
+            <div class="text-xs text-slate-300 leading-relaxed pl-9 space-y-2">
+              <p>
+                In your Google Sheet, open <b class="text-white">Extensions → Apps Script</b>. Paste the script from <code class="px-1.5 py-0.5 rounded bg-slate-900 text-purple-300 font-mono text-[11px]">scripts/ExpensoSync.gs</code> into <code class="text-slate-200">Code.gs</code> and click <b class="text-white">Save (Ctrl+S)</b>.
+              </p>
+              <p class="text-slate-400">
+                Refresh your Google Sheet to reveal the new <b class="text-emerald-400">💳 Expenso</b> menu with 1-click cloud sync, automated credit card payment recording, and CIBIL due date reminders.
+              </p>
+            </div>
+          </div>
+
+          <!-- Step 4 Card -->
+          <div class="p-4 rounded-2xl glass-card space-y-2 border border-slate-700/60 hover:border-amber-500/40 transition-all">
+            <div class="flex items-center gap-2.5">
+              <span class="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 font-extrabold text-xs flex items-center justify-center shrink-0">4</span>
+              <span class="font-bold text-xs text-white">Bookmark & Start Logging Spends</span>
+            </div>
+            <div class="text-xs text-slate-300 leading-relaxed pl-9 space-y-1.5">
+              <p>
+                Bookmark your sheet or tap <b class="text-white">Add to Home Screen</b> on mobile for 5-second logging.
+              </p>
+              <p class="text-slate-400">
+                Enter your daily transactions in <b class="text-white">Raw_Expenses</b>. Watch your <b class="text-emerald-400">Dashboard</b>, <b class="text-teal-400">Visual_Charts</b>, and <b class="text-purple-400">Credit_Cards</b> health metrics update instantly!
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-4 flex items-center justify-between">
+          <button type="button" onclick="goToStep(3)" class="px-5 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/80 hover:border-slate-600 text-slate-300 hover:text-white font-bold text-xs flex items-center gap-2 transition-all shadow-md">
+            <span>←</span>
+            <span>Back</span>
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Quick Footer Tip -->
+    <div class="text-center text-xs text-slate-500">
+      <span>Once generated, upload your <b class="text-slate-400">Expenso_Master_Tracker.xlsx</b> to Google Drive and open with Google Sheets.</span>
+    </div>
+
+  </div>
+
+  <script>
+    // Initial Clean Base State: Zero expenses, zero accounts, zero cards
+    let currentConfig = {
+      user_profile: {
+        name: "",
+        currency_symbol: "₹",
+        currency_code: "INR",
+        currency_format: '"₹"#,##,##0.00',
+        currency_format_no_dec: '"₹"#,##,##0',
+        number_system: "indian",
+        percentage_format: "0.0%"
+      },
+      budget_categories: [],
+      payment_methods: {
+        bank_accounts: [],
+        credit_options: [],
+        wallets: [
+          "💵 Cash"
+        ]
+      },
+      credit_cards: [],
+      payment_sources: [
+        "💵 Cash"
+      ],
+      timeline: {
+        active_year: 2026
+      }
+    };
+
+    const CURRENCY_PRESETS = {
+      INR: { symbol: "₹", code: "INR", name: "Indian Rupee", defaultSystem: "indian" },
+      USD: { symbol: "$", code: "USD", name: "US Dollar", defaultSystem: "international" },
+      EUR: { symbol: "€", code: "EUR", name: "Euro", defaultSystem: "international" },
+      GBP: { symbol: "£", code: "GBP", name: "British Pound", defaultSystem: "international" },
+      CUSTOM: { symbol: "₹", code: "INR", name: "Custom", defaultSystem: "international" }
+    };
+    let activePreset = "INR";
+
+    function selectCurrencyPreset(key) {
+      activePreset = key;
+      const preset = CURRENCY_PRESETS[key] ? CURRENCY_PRESETS[key] : CURRENCY_PRESETS.CUSTOM;
+      
+      const customContainer = document.getElementById('customCurrencyContainer');
+      if (key === 'CUSTOM') {
+        customContainer.classList.remove('hidden');
+        const customSym = document.getElementById('inputCustomSymbol').value.trim();
+        preset.symbol = customSym !== '' ? customSym : '₹';
+        const customCode = document.getElementById('inputCustomCode').value.trim().toUpperCase();
+        preset.code = customCode !== '' ? customCode : 'INR';
+      } else {
+        customContainer.classList.add('hidden');
+      }
+
+      currentConfig.user_profile.currency_symbol = preset.symbol;
+      currentConfig.user_profile.currency_code = preset.code;
+
+      // Update preset buttons styling
+      const keys = ['INR', 'USD', 'EUR', 'GBP', 'CUSTOM'];
+      keys.forEach(k => {
+        const btn = document.getElementById('curBtn_' + k);
+        if (!btn) return;
+        if (k === key) {
+          btn.className = 'px-3 py-2.5 rounded-xl text-xs font-bold border transition-all flex items-center justify-center bg-emerald-500/20 border-emerald-500 text-emerald-300 shadow-sm';
+        } else {
+          btn.className = 'px-3 py-2.5 rounded-xl text-xs font-bold border transition-all flex items-center justify-center bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500';
+        }
+      });
+
+      // Update icon
+      const iconEl = document.getElementById('selectedCurrencyIcon');
+      if (iconEl) iconEl.innerText = preset.symbol;
+
+      // Update number system if preset has default
+      if (key !== 'CUSTOM') {
+        currentConfig.user_profile.number_system = preset.defaultSystem;
+        const indRadio = document.querySelector('input[name="numSystem"][value="indian"]');
+        const intRadio = document.querySelector('input[name="numSystem"][value="international"]');
+        if (preset.defaultSystem === 'indian') {
+          if (indRadio) indRadio.checked = true;
+        } else {
+          if (intRadio) intRadio.checked = true;
+        }
+      }
+
+      applyCurrencyAndFormat();
+    }
+
+    function onNumberSystemChange(system) {
+      currentConfig.user_profile.number_system = system;
+      applyCurrencyAndFormat();
+    }
+
+    function onCustomCurrencyChange() {
+      const sym = document.getElementById('inputCustomSymbol').value.trim();
+      const code = document.getElementById('inputCustomCode').value.trim().toUpperCase();
+      currentConfig.user_profile.currency_symbol = sym !== '' ? sym : '₹';
+      currentConfig.user_profile.currency_code = code !== '' ? code : 'INR';
+      applyCurrencyAndFormat();
+    }
+
+    function applyCurrencyAndFormat() {
+      const sym = currentConfig.user_profile.currency_symbol ? currentConfig.user_profile.currency_symbol : '₹';
+      const code = currentConfig.user_profile.currency_code ? currentConfig.user_profile.currency_code : 'INR';
+      const sys = currentConfig.user_profile.number_system === 'international' ? 'international' : 'indian';
+      
+      let format = '';
+      let format_no_dec = '';
+      let previewFormattedNumber = '';
+
+      const lblInd = document.getElementById('lblSystemIndian');
+      const lblInt = document.getElementById('lblSystemInternational');
+      const badge = document.getElementById('formatBadge');
+
+      if (sys === 'indian') {
+        format = '"' + sym + '"#,##,##0.00';
+        format_no_dec = '"' + sym + '"#,##,##0';
+        previewFormattedNumber = (125000.50).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (lblInd) lblInd.className = 'p-3 rounded-xl border border-emerald-500/50 bg-emerald-500/10 flex items-start gap-3 cursor-pointer transition-all';
+        if (lblInt) lblInt.className = 'p-3 rounded-xl border border-slate-700 bg-slate-900/60 flex items-start gap-3 cursor-pointer transition-all hover:border-slate-600';
+        if (badge) badge.innerText = 'Indian Lakhs (' + sym + ' ' + code + ')';
+      } else {
+        format = '"' + sym + '"#,##0.00';
+        format_no_dec = '"' + sym + '"#,##0';
+        previewFormattedNumber = (125000.50).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (lblInd) lblInd.className = 'p-3 rounded-xl border border-slate-700 bg-slate-900/60 flex items-start gap-3 cursor-pointer transition-all hover:border-slate-600';
+        if (lblInt) lblInt.className = 'p-3 rounded-xl border border-blue-500/50 bg-blue-500/10 flex items-start gap-3 cursor-pointer transition-all';
+        if (badge) badge.innerText = 'International Millions (' + sym + ' ' + code + ')';
+      }
+
+      currentConfig.user_profile.currency_format = format;
+      currentConfig.user_profile.currency_format_no_dec = format_no_dec;
+
+      // Update preview elements
+      const iconEl = document.getElementById('selectedCurrencyIcon');
+      if (iconEl) iconEl.innerText = sym;
+      const previewEl = document.getElementById('liveCurrencyFormatPreview');
+      if (previewEl) previewEl.innerText = sym + previewFormattedNumber;
+      const codeEl = document.getElementById('liveCurrencyFormatCode');
+      if (codeEl) codeEl.innerText = format;
+
+      // Re-render categories & totals
+      renderCategories();
+      renderCreditCards();
+      recalcTotalBudget();
+    }
+
+    // Step Navigation
+    function goToStep(stepNum) {
+      for (let s = 1; s <= 4; s++) {
+        const container = document.getElementById('stepContainer' + s);
+        const tab = document.getElementById('stepTab' + s);
+        if (s === stepNum) {
+          container.classList.remove('hidden');
+          tab.className = 'flex items-center gap-2 text-emerald-400 font-bold transition-colors';
+          tab.querySelector('span:first-child').className = 'w-6 h-6 rounded-full bg-emerald-500 text-slate-900 flex items-center justify-center font-extrabold text-[11px]';
+        } else {
+          container.classList.add('hidden');
+          if (s < stepNum) {
+            tab.className = 'flex items-center gap-2 text-emerald-400 font-bold transition-colors';
+            tab.querySelector('span:first-child').className = 'w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center font-extrabold text-[11px]';
+          } else {
+            tab.className = 'flex items-center gap-2 text-slate-400 hover:text-white transition-colors';
+            tab.querySelector('span:first-child').className = 'w-6 h-6 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center font-extrabold text-[11px]';
+          }
+        }
+      }
+      if (stepNum === 4) updateReviewSummary();
+    }
+
+    function stripLeadingEmoji(str) {
+      if (!str) return '';
+      return str.replace(/^([\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F1E6}-\u{1F1FF}]+[\s_-]*)/u, '').trim();
+    }
+
+    function extractEmoji(str, fallback) {
+      if (!str) return fallback ? fallback : '📦';
+      const match = str.match(/^([\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F1E6}-\u{1F1FF}]+)/u);
+      return match ? match[1] : (fallback ? fallback : '📦');
+    }
+
+    // Step 2: Render Categories
+    function renderCategories() {
+      const container = document.getElementById('categoriesList');
+      if (!container) return;
+      container.innerHTML = '';
+      const sym = currentConfig.user_profile.currency_symbol ? currentConfig.user_profile.currency_symbol : '₹';
+
+      if (!currentConfig.budget_categories ? true : (currentConfig.budget_categories.length === 0)) {
+        container.innerHTML = `
+          <div class="p-8 rounded-2xl border-2 border-dashed border-slate-700/80 bg-slate-900/40 text-center space-y-3">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center text-xl mx-auto">📦</div>
+            <div class="space-y-1">
+              <h4 class="text-slate-200 font-bold text-sm">No Budget Categories Configured</h4>
+              <p class="text-slate-400 text-xs max-w-sm mx-auto">Every setup starts fresh from base. Click <b>+ Add Category</b> below to create your personal monthly budget envelopes (e.g. Housing, Groceries, Commute, Utilities).</p>
+            </div>
+            <div class="pt-1">
+              <button type="button" onclick="addNewCategoryRow()" class="px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-bold transition-all inline-flex items-center gap-1.5">
+                <span>➕</span> Add Your First Category
+              </button>
+            </div>
+          </div>
+        `;
+        recalcTotalBudget();
+        return;
+      }
+
+      currentConfig.budget_categories.forEach((cat, idx) => {
+        const div = document.createElement('div');
+        div.className = 'p-3 rounded-2xl glass-card flex items-center gap-2.5 text-xs';
+        const emoji = extractEmoji(cat.name, '📦');
+        const cleanName = stripLeadingEmoji(cat.name);
+        div.innerHTML = `
+          <span class="w-8 h-8 rounded-xl bg-slate-900 border border-slate-700/80 flex items-center justify-center text-sm shrink-0">${emoji}</span>
+          <input type="text" value="${escapeHtml(cleanName)}" onchange="updateCatName(${idx}, this.value)"
+                 placeholder="Category Name"
+                 class="input-dark flex-1 px-3 py-2 rounded-xl text-xs font-semibold">
+          <div class="flex items-center gap-1.5 w-36 shrink-0">
+            <span class="text-slate-400 font-bold">${escapeHtml(sym)}</span>
+            <input type="number" value="${cat.monthly_budget}" oninput="updateCatBudget(${idx}, this.value)"
+                   class="input-dark w-full px-2.5 py-2 rounded-xl text-xs font-bold text-right text-emerald-400">
+          </div>
+          <button type="button" onclick="deleteCategory(${idx})" class="w-8 h-8 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center shrink-0 transition-colors">
+            ✕
+          </button>
+        `;
+        container.appendChild(div);
+      });
+      recalcTotalBudget();
+    }
+
+    function updateCatName(idx, val) {
+      const current = currentConfig.budget_categories[idx].name;
+      const emoji = extractEmoji(current, '📦');
+      const clean = stripLeadingEmoji(val).trim();
+      currentConfig.budget_categories[idx].name = clean !== '' ? (emoji + ' ' + clean) : (emoji + ' Category');
+    }
+
+    function updateCatBudget(idx, val) {
+      const numVal = Number(val);
+      currentConfig.budget_categories[idx].monthly_budget = isNaN(numVal) ? 0 : numVal;
+      recalcTotalBudget();
+    }
+
+    function deleteCategory(idx) {
+      currentConfig.budget_categories.splice(idx, 1);
+      renderCategories();
+    }
+
+    function addNewCategoryRow() {
+      currentConfig.budget_categories.push({ name: "📦 New Category", monthly_budget: 2000 });
+      renderCategories();
+    }
+
+    function recalcTotalBudget() {
+      const displayEl = document.getElementById('liveTotalBudgetDisplay');
+      if (!displayEl) return;
+      const sym = currentConfig.user_profile.currency_symbol ? currentConfig.user_profile.currency_symbol : '₹';
+      const sysLocale = currentConfig.user_profile.number_system === 'international' ? 'en-US' : 'en-IN';
+      const total = currentConfig.budget_categories.reduce((acc, c) => acc + (c.monthly_budget > 0 ? c.monthly_budget : 0), 0);
+      displayEl.innerText = sym + total.toLocaleString(sysLocale);
+    }
+
+    // Step 3: Accounts Subtabs
+    function switchAccountSubTab(tab) {
+      ['banks', 'credit', 'wallets'].forEach(t => {
+        const btn = document.getElementById('subTab' + capitalize(t));
+        const panel = document.getElementById('subPanel' + capitalize(t));
+        if (t === tab) {
+          btn.className = 'flex-1 py-2 rounded-lg bg-emerald-600 text-white font-bold transition-all flex items-center justify-center gap-1.5';
+          panel.classList.remove('hidden');
+        } else {
+          btn.className = 'flex-1 py-2 rounded-lg text-slate-400 hover:text-white font-bold transition-all flex items-center justify-center gap-1.5';
+          panel.classList.add('hidden');
+        }
+      });
+    }
+
+    // Render Banks
+    function renderBanks() {
+      const container = document.getElementById('banksList');
+      if (!container) return;
+      container.innerHTML = '';
+
+      if (!currentConfig.payment_methods.bank_accounts ? true : (currentConfig.payment_methods.bank_accounts.length === 0)) {
+        container.innerHTML = `
+          <div class="p-6 rounded-2xl border-2 border-dashed border-slate-700/80 bg-slate-900/40 text-center space-y-2.5">
+            <div class="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center text-lg mx-auto">🏦</div>
+            <div class="space-y-0.5">
+              <h4 class="text-slate-200 font-semibold text-xs">No Bank Accounts Added Yet</h4>
+              <p class="text-slate-400 text-[11px] max-w-xs mx-auto">Add your checking or savings accounts below (e.g. HDFC Bank, ICICI Bank, State Bank of India).</p>
+            </div>
+            <div class="pt-1">
+              <button type="button" onclick="addBankRow()" class="px-3 py-1.5 rounded-xl bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 border border-blue-500/40 text-[11px] font-bold transition-all inline-flex items-center gap-1">
+                <span>➕</span> Add Bank Account
+              </button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      currentConfig.payment_methods.bank_accounts.forEach((bank, idx) => {
+        const div = document.createElement('div');
+        div.className = 'p-3 rounded-xl glass-card flex items-center justify-between text-xs gap-2';
+        const clean = stripLeadingEmoji(bank);
+        div.innerHTML = `
+          <span class="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center text-sm shrink-0">🏦</span>
+          <input type="text" value="${escapeHtml(clean)}" placeholder="e.g. HDFC Bank, SBI" onchange="updateBankName(${idx}, this.value)"
+                 class="input-dark flex-1 px-3 py-2 rounded-xl text-xs font-semibold">
+          <button type="button" onclick="deleteBank(${idx})" class="w-8 h-8 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center shrink-0">
+            ✕
+          </button>
+        `;
+        container.appendChild(div);
+      });
+    }
+
+    function updateBankName(idx, val) {
+      const clean = stripLeadingEmoji(val).trim();
+      currentConfig.payment_methods.bank_accounts[idx] = clean !== '' ? ('🏦 ' + clean) : '🏦 Bank';
+    }
+
+    function addBankRow() {
+      currentConfig.payment_methods.bank_accounts.push("🏦 New Bank");
+      renderBanks();
+    }
+
+    function deleteBank(idx) {
+      currentConfig.payment_methods.bank_accounts.splice(idx, 1);
+      renderBanks();
+    }
+
+    // Render Credit Cards
+    function renderCreditCards() {
+      const container = document.getElementById('creditCardsList');
+      if (!container) return;
+      container.innerHTML = '';
+      const sym = currentConfig.user_profile.currency_symbol ? currentConfig.user_profile.currency_symbol : '₹';
+
+      if (!currentConfig.credit_cards ? true : (currentConfig.credit_cards.length === 0)) {
+        container.innerHTML = `
+          <div class="p-8 rounded-2xl border-2 border-dashed border-slate-700/80 bg-slate-900/40 text-center space-y-3">
+            <div class="w-12 h-12 rounded-2xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center text-xl mx-auto">💳</div>
+            <div class="space-y-1">
+              <h4 class="text-slate-200 font-bold text-sm">No Credit Cards Configured</h4>
+              <p class="text-slate-400 text-xs max-w-md mx-auto">If you use credit cards or Pay Later lines, add them below to enable dual-phase settlement intelligence and CIBIL CUR protection.</p>
+            </div>
+            <div class="pt-1">
+              <button type="button" onclick="addCreditCardRow()" class="px-4 py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 border border-purple-500/40 text-xs font-bold transition-all inline-flex items-center gap-1.5">
+                <span>➕</span> Add Credit Card
+              </button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      currentConfig.credit_cards.forEach((card, idx) => {
+        const div = document.createElement('div');
+        div.className = 'p-4 rounded-2xl glass-card space-y-3';
+        const cleanName = stripLeadingEmoji(card.name);
+        if (!card.preferred_strategy) {
+          card.preferred_strategy = idx === 1 ? 'single_payment' : 'two_part';
+        }
+        const isTwoPart = card.preferred_strategy !== 'single_payment';
+
+        div.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center text-sm shrink-0">💳</span>
+            <input type="text" value="${escapeHtml(cleanName)}" placeholder="e.g. Google Pay Flex SBI Card" onchange="updateCardField(${idx}, 'name', this.value)"
+                   class="input-dark flex-1 px-3 py-2 rounded-xl text-xs font-bold text-white">
+            <button type="button" onclick="deleteCard(${idx})" class="w-8 h-8 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center shrink-0">
+              ✕
+            </button>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-xs">
+            <div>
+              <label class="block text-[10px] uppercase font-bold text-slate-400 mb-1">Approved Limit (${escapeHtml(sym)})</label>
+              <input type="number" value="${card.credit_limit}" onchange="updateCardField(${idx}, 'credit_limit', Number(this.value))"
+                     class="input-dark w-full px-2.5 py-1.5 rounded-lg text-xs font-bold text-emerald-400">
+            </div>
+            <div>
+              <label class="block text-[10px] uppercase font-bold text-slate-400 mb-1">Statement Day</label>
+              <input type="number" min="1" max="31" value="${card.statement_day}" onchange="updateCardField(${idx}, 'statement_day', Number(this.value))"
+                     class="input-dark w-full px-2.5 py-1.5 rounded-lg text-xs font-bold text-center">
+            </div>
+            <div>
+              <label class="block text-[10px] uppercase font-bold text-slate-400 mb-1">Due Day</label>
+              <input type="number" min="1" max="31" value="${card.due_day}" onchange="updateCardField(${idx}, 'due_day', Number(this.value))"
+                     class="input-dark w-full px-2.5 py-1.5 rounded-lg text-xs font-bold text-center">
+            </div>
+          </div>
+          <div class="pt-2 border-t border-slate-800/80 space-y-1.5">
+            <div class="flex items-center justify-between text-[10px] uppercase font-bold text-slate-400">
+              <span>Settlement Strategy</span>
+              <span class="${isTwoPart ? 'text-emerald-400' : 'text-cyan-400'} font-semibold">
+                ${isTwoPart ? 'Option 1 Selected' : 'Option 2 Selected'}
+              </span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" onclick="setCardStrategy(${idx}, 'two_part')"
+                      class="px-2.5 py-2 rounded-xl text-[11px] font-bold border transition-all flex items-center justify-center gap-1.5 ${isTwoPart ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300 shadow-sm' : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-600'}">
+                <span class="w-1.5 h-1.5 rounded-full ${isTwoPart ? 'bg-emerald-400' : 'bg-slate-600'}"></span>
+                <span>Option 1: 2-Part Pre-Pay</span>
+              </button>
+              <button type="button" onclick="setCardStrategy(${idx}, 'single_payment')"
+                      class="px-2.5 py-2 rounded-xl text-[11px] font-bold border transition-all flex items-center justify-center gap-1.5 ${!isTwoPart ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300 shadow-sm' : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-600'}">
+                <span class="w-1.5 h-1.5 rounded-full ${!isTwoPart ? 'bg-cyan-400' : 'bg-slate-600'}"></span>
+                <span>Option 2: Single Pay Optimizer</span>
+              </button>
+            </div>
+          </div>
+        `;
+        container.appendChild(div);
+      });
+    }
+
+    function setCardStrategy(idx, strategy) {
+      currentConfig.credit_cards[idx].preferred_strategy = strategy;
+      renderCreditCards();
+    }
+
+    function updateCardField(idx, field, val) {
+      if (field === 'name') {
+        const clean = stripLeadingEmoji(val).trim();
+        currentConfig.credit_cards[idx].name = clean !== '' ? ('💳 ' + clean) : '💳 Credit Card';
+      } else {
+        currentConfig.credit_cards[idx][field] = val;
+      }
+      currentConfig.payment_methods.credit_options = currentConfig.credit_cards.map(c => c.name);
+    }
+
+    function addCreditCardRow() {
+      const newId = "card_" + (currentConfig.credit_cards.length + 1);
+      currentConfig.credit_cards.push({
+        id: newId,
+        name: "💳 New Credit Card",
+        credit_limit: 50000,
+        statement_day: 15,
+        due_day: 5,
+        preferred_strategy: "two_part"
+      });
+      currentConfig.payment_methods.credit_options = currentConfig.credit_cards.map(c => c.name);
+      renderCreditCards();
+    }
+
+    function deleteCard(idx) {
+      currentConfig.credit_cards.splice(idx, 1);
+      currentConfig.payment_methods.credit_options = currentConfig.credit_cards.map(c => c.name);
+      renderCreditCards();
+    }
+
+    // Render Wallets
+    function renderWallets() {
+      const container = document.getElementById('walletsList');
+      if (!container) return;
+      container.innerHTML = '';
+      
+      if (!currentConfig.payment_methods.wallets ? true : (currentConfig.payment_methods.wallets.length === 0)) {
+        currentConfig.payment_methods.wallets = ["💵 Cash"];
+      }
+
+      currentConfig.payment_methods.wallets.forEach((wallet, idx) => {
+        const div = document.createElement('div');
+        div.className = 'p-3 rounded-xl glass-card flex items-center justify-between text-xs gap-2';
+        
+        const clean = stripLeadingEmoji(wallet);
+        const isCash = idx === 0 && (wallet.includes("Cash") ? true : clean.toLowerCase().includes("cash"));
+
+        if (isCash) {
+          div.innerHTML = `
+            <div class="flex items-center gap-2.5 flex-1">
+              <span class="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center text-sm shrink-0">💵</span>
+              <span class="font-bold text-white text-xs">${escapeHtml(wallet)}</span>
+            </div>
+            <span class="text-[10px] text-emerald-400 font-semibold px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20">Fixed Reserve</span>
+          `;
+        } else {
+          div.innerHTML = `
+            <div class="flex items-center gap-2 flex-1">
+              <span class="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center text-sm shrink-0">📱</span>
+              <input type="text" value="${escapeHtml(clean)}" placeholder="e.g. Amazon Pay, Paytm" onchange="updateWalletName(${idx}, this.value)"
+                     class="input-dark flex-1 px-3 py-2 rounded-xl text-xs font-semibold">
+            </div>
+            <button type="button" onclick="deleteWallet(${idx})" class="w-8 h-8 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center shrink-0">
+              ✕
+            </button>
+          `;
+        }
+        container.appendChild(div);
+      });
+    }
+
+    function updateWalletName(idx, val) {
+      const clean = stripLeadingEmoji(val).trim();
+      currentConfig.payment_methods.wallets[idx] = clean !== '' ? ('📱 ' + clean) : '📱 Prepaid Wallet';
+    }
+
+    function addWalletRow() {
+      if (!currentConfig.payment_methods.wallets) {
+        currentConfig.payment_methods.wallets = ["💵 Cash"];
+      }
+      currentConfig.payment_methods.wallets.push("📱 New Wallet");
+      renderWallets();
+    }
+
+    function deleteWallet(idx) {
+      if (idx === 0) return;
+      currentConfig.payment_methods.wallets.splice(idx, 1);
+      renderWallets();
+    }
+
+    // Step 4: Update Summary
+    function updateReviewSummary() {
+      const sym = currentConfig.user_profile.currency_symbol ? currentConfig.user_profile.currency_symbol : '₹';
+      const sysLocale = currentConfig.user_profile.number_system === 'international' ? 'en-US' : 'en-IN';
+      const total = currentConfig.budget_categories.reduce((acc, c) => acc + (c.monthly_budget > 0 ? c.monthly_budget : 0), 0);
+      
+      const catCountEl = document.getElementById('sumCatCount');
+      if (catCountEl) catCountEl.innerText = currentConfig.budget_categories.length;
+      const budgetTotalEl = document.getElementById('sumBudgetTotal');
+      if (budgetTotalEl) budgetTotalEl.innerText = sym + total.toLocaleString(sysLocale);
+      const bankCountEl = document.getElementById('sumBankCount');
+      if (bankCountEl) bankCountEl.innerText = currentConfig.payment_methods.bank_accounts.length;
+      const cardCountEl = document.getElementById('sumCardCount');
+      if (cardCountEl) cardCountEl.innerText = currentConfig.credit_cards.length;
+
+      // Update combined payment sources
+      currentConfig.payment_sources = [
+        ...currentConfig.payment_methods.bank_accounts,
+        ...currentConfig.payment_methods.credit_options,
+        ...currentConfig.payment_methods.wallets
+      ];
+      const trimmedName = document.getElementById('inputUserName').value.trim();
+      currentConfig.user_profile.name = trimmedName !== "" ? trimmedName : "User";
+      const parsedYear = Number(document.getElementById('inputActiveYear').value);
+      currentConfig.timeline.active_year = isNaN(parsedYear) ? 2026 : (parsedYear > 2000 ? parsedYear : 2026);
+    }
+
+    function triggerExcelDownload(url) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Expenso_Master_Tracker.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+
+    // Save & Generate Execution
+    async function executeSaveAndGenerate() {
+      updateReviewSummary();
+      const btn = document.getElementById('btnGenerate');
+      const toast = document.getElementById('statusNotification');
+      const guide = document.getElementById('setupGuideSection');
+
+      if (!currentConfig.budget_categories ? true : (currentConfig.budget_categories.length === 0)) {
+        toast.className = 'p-4 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-bold text-center block space-y-1';
+        toast.innerHTML = `
+          <span class="text-sm">⚠️ Add At Least One Category</span>
+          <p class="text-[11px] text-slate-300 font-normal">Please go back to Step 2 and configure at least one budget category (e.g. Rent, Groceries, Commute) before compiling your tracker.</p>
+        `;
+        goToStep(2);
+        btn.disabled = false;
+        btn.innerHTML = '<span>📥 Download Expenso Tracker (.xlsx)</span>';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerHTML = '<span>⏳ Compiling & Preparing Download...</span>';
+
+      const selectedMode = 'blank';
+
+      try {
+        // Post to local server if running via setup_ui.py
+        const response = await fetch('/api/save-and-generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            config: currentConfig,
+            mode: selectedMode
+          })
+        });
+
+        if (response.ok) {
+          const res = await response.json();
+          const dlUrl = res.download_url ? (res.download_url + '?t=' + Date.now()) : 'Expenso_Master_Tracker.xlsx';
+          triggerExcelDownload(dlUrl);
+
+          toast.className = 'p-4 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold text-center block space-y-1';
+          toast.innerHTML = `
+            <span class="text-sm">🎉 Clean Workbook Downloaded!</span>
+            <p>Your file <b>${res.target_file}</b> was downloaded to your computer with 0 transactions!</p>
+            <p class="text-[11px] text-slate-300">Follow the 4-step walkthrough below to complete your setup in Google Sheets.</p>
+          `;
+          if (guide) guide.classList.remove('hidden');
+          btn.disabled = false;
+          btn.innerHTML = '<span>📥 Re-download Expenso Tracker (.xlsx)</span>';
+        } else {
+          throw new Error('Local server offline');
+        }
+      } catch (err) {
+        // Direct download fallback for static HTML view
+        triggerExcelDownload('Expenso_Master_Tracker.xlsx');
+        toast.className = 'p-4 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold text-center block space-y-1';
+        toast.innerHTML = `
+          <span class="text-sm">🎉 Expenso Workbook Downloaded!</span>
+          <p>Your file <b>Expenso_Master_Tracker.xlsx</b> has been triggered for download.</p>
+          <p class="text-[11px] text-slate-300">Follow the 4-step walkthrough below to upload and configure Google Sheets.</p>
+        `;
+        if (guide) guide.classList.remove('hidden');
+        btn.disabled = false;
+        btn.innerHTML = '<span>📥 Re-download Expenso Tracker (.xlsx)</span>';
+      }
+    }
+
+    function copyConfigJson() {
+      updateReviewSummary();
+      const jsonStr = JSON.stringify(currentConfig, null, 2);
+      navigator.clipboard.writeText(jsonStr).then(() => {
+        alert("Configuration copied to clipboard!");
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function capitalize(s) {
+      return s.charAt(0).toUpperCase() + s.slice(1);
+    }
+
+    // Initialize UI on load
+    window.addEventListener('DOMContentLoaded', async () => {
+      try {
+        const res = await fetch('/api/config');
+        if (res.ok) {
+          const remoteConfig = await res.json();
+          if (remoteConfig && remoteConfig.budget_categories) {
+            currentConfig = Object.assign({}, currentConfig, remoteConfig);
+            if (remoteConfig.user_profile) {
+              if (remoteConfig.user_profile.name) {
+                const nameInput = document.getElementById('inputUserName');
+                if (nameInput) nameInput.value = remoteConfig.user_profile.name;
+              }
+              const remoteCode = remoteConfig.user_profile.currency_code;
+              if (remoteCode && CURRENCY_PRESETS[remoteCode]) {
+                activePreset = remoteCode;
+              } else if (remoteCode) {
+                activePreset = 'CUSTOM';
+                const symInput = document.getElementById('inputCustomSymbol');
+                if (symInput) symInput.value = remoteConfig.user_profile.currency_symbol ? remoteConfig.user_profile.currency_symbol : '₹';
+                const codeInput = document.getElementById('inputCustomCode');
+                if (codeInput) codeInput.value = remoteCode;
+              }
+              if (remoteConfig.user_profile.number_system) {
+                currentConfig.user_profile.number_system = remoteConfig.user_profile.number_system;
+              }
+            }
+            if (remoteConfig.timeline && remoteConfig.timeline.active_year) {
+              const yearInput = document.getElementById('inputActiveYear');
+              if (yearInput) yearInput.value = remoteConfig.timeline.active_year;
+            }
+          }
+        }
+      } catch (e) {
+        // Static file mode without server, use default currentConfig
+      }
+      selectCurrencyPreset(activePreset);
+      renderCategories();
+      renderBanks();
+      renderCreditCards();
+      renderWallets();
+    });
+  </script>
+</body>
+</html>
