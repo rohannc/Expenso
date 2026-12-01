@@ -5,66 +5,76 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const context = vm.createContext({});
 new vm.Script(fs.readFileSync(path.join(__dirname, 'ExpensoSync.gs'), 'utf8')).runInContext(context);
-const html = vm.runInContext('getFintechAppHtml_("assets/expenso_app_icon.png")', context);
-const config = JSON.parse(fs.readFileSync(path.join(root, 'expenso_config.example.json'), 'utf8'));
+const html = vm.runInContext('getFintechAppHtml_("../assets/expenso_app_icon.png")', context);
+const config = require('./preview_settings.json');
+const purchasePaymentMode = vm.runInContext('purchasePaymentMode_', context);
 const settings = {
-  categories: config.budget_categories.map(item => item.name),
-  accounts: Object.entries(config.payment_methods).flatMap(([type, names]) =>
-    names.map(name => ({ name, type: { bank_accounts: 'Bank Account', credit_options: 'Credit', wallets: 'Wallet' }[type] }))),
-  cards: config.credit_cards,
-  currencySymbol: config.user_profile.currency_symbol,
-  locale: config.user_profile.number_system === 'indian' ? 'en-IN' : 'en-US'
+  ...config,
+  accounts: config.accounts.map(account => ({ ...account, paymentMode: purchasePaymentMode(account) }))
 };
 
 function runDemo(demo) {
   const transactions = [];
   const billPayments = [];
-  function cardBalance(card, date) {
-    return cardActivity_(
-      transactions.map(row => [null, row.date, row.amount, row.category, row.account, row.description]),
-      billPayments.map(row => [null, row.card, row.date, row.amount, row.account, null, row.status]),
-      card, date
-    ).remaining / 100;
-  }
-  function cardBalances() {
-    return Object.fromEntries(demo.cards.map(card => [card.name, cardBalance(card.name)]));
-  }
+  const trackerDate = new Intl.DateTimeFormat('sv-SE', { timeZone: demo.timeZone });
   const calls = {
     getAppSettings() {
-      const balances = cardBalances();
-      return { ...demo, cards: demo.cards.map(card => ({ ...card, current_spend: balances[card.name] })) };
+      return { ...demo, cards: demo.cards.map(card => ({
+        ...card, current_spend: cardActivity_(transactions, billPayments, card.name).remaining / 100
+      })) };
     },
-    getCreditCardBalancesFromSheet: cardBalances,
     logExpenseFromWebApp(row) {
+      if (!demo.accounts.some(account => account.name === row.account && account.paymentMode === row.paymentMode)) {
+        return { success: false, error: 'Choose an account for this payment type.' };
+      }
       if (!transactions.some(item => item.id === row.id)) transactions.push(row);
       return { success: true };
     },
-    getCardSettlementQuote({ card, date }) {
-      return { success: true, amount: cardBalance(card, date) };
+    getCardSettlementQuote({ card, date, statementThrough }) {
+      const details = demo.cards.find(item => item.name === card);
+      if (!details) return { success: false, error: 'This card is unavailable. Reload the app and choose an active card.' };
+      const dateError = paymentDateError_(date, trackerDate.format(new Date()));
+      if (dateError) return { success: false, error: dateError };
+      try {
+        const { amount, statementThrough: cutoff, cycle } = statementQuote_(transactions, billPayments, details, date, statementThrough);
+        return { success: true, amount, statementThrough: cutoff, cycle };
+      } catch (error) {
+        return { success: false, error: error.message };
+      }
     },
     logCreditCardBillPayment(row) {
       const existing = billPayments.find(item => item.id === row.id);
-      if (existing) return { success: true, status: existing.status, paidOn: existing.date };
+      if (existing) return { success: true, status: existing.status, paidOn: existing.paidOn };
       const amount = Number(row.amount);
-      const outstanding = cardBalance(row.card, row.date);
-      if (!Number.isFinite(amount) || amount <= 0 ||
-          !demo.cards.some(card => card.name === row.card) ||
+      const quote = calls.getCardSettlementQuote(row);
+      if (!paymentCents_(amount) || !quote.success ||
           !demo.accounts.some(account => account.name === row.account && account.type === 'Bank Account')) {
-        return { success: false, error: 'Check the card, bank and payment amount.' };
+        return { success: false, error: 'Check the card, bank, statement cutoff and amount.' };
       }
-      if (amount > outstanding || (row.confirmedFull && amount !== outstanding)) {
-        return { success: false, refreshQuote: true, error: 'Review the current remaining balance and try again.' };
+      if (amount > quote.amount || (row.confirmedFull && amount !== quote.amount)) {
+        return { success: false, refreshQuote: true, error: 'Review the remaining statement balance and try again.' };
       }
-      const status = amount === outstanding ? 'Paid' : 'Partial';
-      billPayments.push({ ...row, status });
+      const status = amount === quote.amount ? 'Paid' : 'Partial';
+      billPayments.push({ ...row, amount, status, paidOn: row.date, bank: row.account });
       return { success: true, paidOn: row.date, status };
     },
     saveAccountSetting(change) {
+      const existing = demo.accounts.find(item => item.name === change.name);
       if (change.action === 'archive') {
+        if (existing?.type === 'Credit' && cardActivity_(transactions, billPayments, change.name).remaining > 0) {
+          throw new Error('Pay the outstanding balance before archiving this card.');
+        }
         demo.accounts = demo.accounts.filter(item => item.name !== change.name);
         demo.cards = demo.cards.filter(item => item.name !== change.name);
       } else {
-        if (change.action === 'add') demo.accounts.push({ name: change.name, type: change.card ? 'Credit' : 'Bank Account' });
+        const type = change.card ? 'Credit' : change.kind || 'Bank Account';
+        if (change.action === 'add') {
+          const account = { name: change.name, type };
+          demo.accounts.push({ ...account, paymentMode: purchasePaymentMode_(account) });
+        } else if (existing) {
+          existing.type = type;
+          existing.paymentMode = purchasePaymentMode_(existing);
+        }
         if (change.card) {
           demo.cards = demo.cards.filter(item => item.name !== change.name);
           demo.cards.push({ name: change.name, ...change.card });
@@ -83,9 +93,14 @@ function runDemo(demo) {
   window.google = { script: { get run() { return makeRunner(); } } };
 }
 
-const accounting = vm.runInContext('[paymentCents_, cardActivity_].map(fn => fn.toString())', context);
+const accounting = vm.runInContext(
+  '[validDate_, paymentDateError_, paymentCents_, cardActivity_, statementDate_, statementDueCycle_, statementQuote_, isCashAccount_, purchasePaymentMode_].map(fn => fn.toString())',
+  context
+);
 const adapter = '(function() {\n' + accounting.join('\n') + '\n(' + runDemo.toString() + ')(' +
   JSON.stringify(settings).replaceAll('<', '\\u003c') + ');\n})();';
 const preview = html.replace('</head>', () => '<script>' + adapter + '</script>\n</head>')
   .replace(/<body([^>]*)>/, (_, attrs) => '<body' + attrs + '><div style="text-align:center;padding:8px;background:#372653;color:#eee;font:600 13px system-ui">Local preview - Demo transactions reset on reload</div>');
-fs.writeFileSync(path.join(root, 'preview_expenso_web_app.html'), '<!-- Generated by node scripts/build_preview.cjs -->\n' + preview.trimStart());
+const previewDir = path.join(root, '.preview');
+fs.mkdirSync(previewDir, { recursive: true });
+fs.writeFileSync(path.join(previewDir, 'expenso.html'), '<!-- Generated by node scripts/build_preview.cjs -->\n' + preview.trimStart());

@@ -1,0 +1,39 @@
+{
+  "categories": [
+    "🏠 Housing & Rent",
+    "💡 Bills & Utilities",
+    "🛒 Groceries & Essentials",
+    "🍱 Dining & Takeout",
+    "🚗 Commute & Fuel",
+    "🛍️ Shopping & Apparel",
+    "📈 SIP & Investments",
+    "📦 Miscellaneous"
+  ],
+  "accounts": [
+    { "name": "🏦 Main Checking Bank", "type": "Bank Account" },
+    { "name": "🏦 Savings Bank", "type": "Bank Account" },
+    { "name": "💳 Rewards Plus Credit Card", "type": "Credit" },
+    { "name": "💳 Digital Pay Later Line", "type": "Credit" },
+    { "name": "💵 Cash", "type": "Wallet" },
+    { "name": "📱 Digital Wallet", "type": "Wallet" }
+  ],
+  "cards": [
+    {
+      "name": "💳 Rewards Plus Credit Card",
+      "credit_limit": 50000,
+      "statement_day": 15,
+      "due_day": 5,
+      "preferred_strategy": "two_part"
+    },
+    {
+      "name": "💳 Digital Pay Later Line",
+      "credit_limit": 20000,
+      "statement_day": 1,
+      "due_day": 5,
+      "preferred_strategy": "single_payment"
+    }
+  ],
+  "currencySymbol": "₹",
+  "locale": "en-IN",
+  "timeZone": "Asia/Kolkata"
+}

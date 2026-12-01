@@ -3,380 +3,385 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const bills = [];
-const rawRows = [];
-const scheduled = [];
-const events = [];
-const properties = new Map();
-const syncCalls = { report: 0, drive: 0 };
-const trackerId = 'production-tracker';
-function makeEvent(title, start, owner, end = new Date(start.getTime() + 30 * 60000)) {
-  return {
-    deleted: false,
-    getTitle: () => title,
-    getStartTime: () => start,
-    getEndTime: () => end,
-    deleteEvent() { this.deleted = true; },
-    setTime(nextStart, nextEnd) { start = nextStart; end = nextEnd; },
-    getTag: () => owner,
-    setTag(_key, value) { owner = value; return this; },
-    addPopupReminder() {}
-  };
+const source = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'ExpensoSync.gs'), 'utf8');
+let clock = '2026-12-02T10:00:00Z';
+class TrackerDate extends Date {
+  constructor(...args) { super(...(args.length ? args : [clock])); }
 }
+
+class Sheet {
+  constructor(name, headerRow, headers, rows = []) {
+    this.name = name;
+    this.rows = [...Array.from({ length: headerRow - 1 }, () => []), headers, ...rows];
+    this.hidden = [];
+    this.writes = [];
+    this.formats = new Map();
+    this.heights = new Map();
+    this.charts = [];
+    this.chartUpdates = 0;
+    this.validation = new Map();
+    this.notes = new Map();
+  }
+  getName() { return this.name; }
+  getCharts() { return this.charts; }
+  getColumnWidth() { return 120; }
+  insertChart(chart) { this.charts.push(chart); }
+  newChart() {
+    let source;
+    let anchor;
+    return {
+      asColumnChart() { return this; }, addRange(range) { source = range; return this; },
+      setNumHeaders() { return this; }, setPosition(_row, column) { anchor = column; return this; },
+      setOption() { return this; }, build: () => dashboardChart(anchor, [source])
+    };
+  }
+  updateChart(chart) {
+    this.charts = this.charts.map(item => item.anchorColumn === chart.anchorColumn ? chart : item);
+    this.chartUpdates++;
+  }
+  getLastRow() { return this.rows.findLastIndex(row => row.some(value => value !== '' && value != null)) + 1; }
+  getMaxRows() { return 1000; }
+  getRowHeight(row) { return this.heights.get(row) || 24; }
+  setRowHeightsForced(row, count, height) {
+    for (let i = row; i < row + count; i++) this.heights.set(i, height);
+  }
+  insertRowsBefore(row, count) { this.rows.splice(row - 1, 0, ...Array.from({ length: count }, () => [])); }
+  hideColumns(first, count = 1) { this.hidden.push([first, count]); }
+  getDataRange() {
+    return { getFormulas: () => this.rows.map(row => row.map(value => String(value).startsWith('=') ? value : '')) };
+  }
+  getRange(row, col, count = 1, width = 1) {
+    let openEnded = false;
+    if (typeof row === 'string') {
+      const [, letter, number, endLetter = letter, endNumber = number] = row.match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d*))?$/);
+      const columnIndex = name => [...name].reduce((sum, c) => sum * 26 + c.charCodeAt(0) - 64, 0);
+      col = columnIndex(letter);
+      openEnded = endNumber === '';
+      count = (openEnded ? this.getMaxRows() : Number(endNumber)) - Number(number) + 1;
+      width = columnIndex(endLetter) - col + 1;
+      row = Number(number);
+    }
+    const cells = () => Array.from({ length: count }, (_, i) => Array.from({ length: width }, (_, j) =>
+      this.rows[row + i - 1]?.[col + j - 1] ?? ''));
+    const a1Column = column => String.fromCharCode(64 + column);
+    const range = {
+      getA1Notation: () => a1Column(col) + row + ':' + a1Column(col + width - 1) + (openEnded ? '' : row + count - 1),
+      getSheet: () => this,
+      getRow: () => row,
+      getColumn: () => col,
+      getLastRow: () => row + count - 1,
+      getLastColumn: () => col + width - 1,
+      getNumRows: () => count,
+      getNumColumns: () => width,
+      getValues: cells,
+      getValue: () => cells()[0][0],
+      getNextDataCell: direction => {
+        assert.equal(direction, 'UP');
+        for (let candidate = row - 1; candidate > 0; candidate--) {
+          if (this.rows[candidate - 1]?.[col - 1]) return this.getRange(candidate, col);
+        }
+        return this.getRange(1, col);
+      },
+      getNotes: () => cells().map((entries, i) => entries.map((_, j) => this.notes.get((row + i) + ':' + (col + j)) || '')),
+      setNote: note => { this.notes.set(row + ':' + col, note); return range; },
+      getFormula: () => String(cells()[0][0]).startsWith('=') ? cells()[0][0] : '',
+      getCell: (i, j) => this.getRange(row + i - 1, col + j - 1),
+      getFormulas: () => cells().map(values => values.map(value => typeof value === 'string' && value.startsWith('=') ? value : '')),
+      getBandings: () => [],
+      breakApart: () => range,
+      merge: () => range,
+      clearDataValidations: () => {
+        for (let i = 0; i < count; i++) for (let j = 0; j < width; j++) this.validation.delete((row + i) + ':' + (col + j));
+        return range;
+      },
+      setBorder: () => range,
+      getDataValidation: () => this.validation.get(row + ':' + col),
+      getNumberFormat: () => this.formats.get(row + ':' + col)?.numberFormat || 'General',
+      setValues: values => {
+        this.writes.push({ row, col, width, values });
+        values.forEach((entries, i) => {
+          this.rows[row + i - 1] ??= [];
+          entries.forEach((entry, j) => { this.rows[row + i - 1][col + j - 1] = entry; });
+        });
+        return range;
+      },
+      setValue: value => range.setValues([[value]]),
+      setFormula: formula => range.setValue(formula),
+      setFormulas: values => range.setValues(values),
+      copyFormatToRange: (sheet, left, right, first, last) => {
+        for (let i = first; i <= last; i++) {
+          for (let j = left; j <= right; j++) {
+            const template = this.formats.get(row + ':' + (j - left + col));
+            sheet.formats.set(i + ':' + j, { ...template });
+          }
+        }
+      },
+      clearContent: () => range.setValues(cells().map(entries => entries.map(() => ''))),
+      createTextFinder: needle => ({ matchEntireCell() { return this; }, findNext: () => cells().flat().includes(needle) }),
+      sort: keys => range.setValues(cells().sort((a, b) => {
+        for (const key of keys) {
+          const compare = Number(a[key.column - 1]) - Number(b[key.column - 1]);
+          if (compare) return key.ascending ? compare : -compare;
+        }
+        return 0;
+      }))
+    };
+    for (const [method, attribute] of [['setBackgrounds', 'background'], ['setBackground', 'background'],
+      ['setFontFamily', 'font'], ['setFontSize', 'fontSize'], ['setFontWeight', 'fontWeight'], ['setFontColor', 'fontColor'],
+      ['setHorizontalAlignment', 'alignment'], ['setNumberFormat', 'numberFormat']]) {
+      range[method] = value => {
+        for (let i = row; i < row + count; i++) {
+          for (let j = col; j < col + width; j++) {
+            const key = i + ':' + j;
+            this.formats.set(key, { ...this.formats.get(key), [attribute]: method === 'setBackgrounds' ? value[i - row][j - col] : value });
+          }
+        }
+        return range;
+      };
+    }
+    range.setDataValidation = rule => {
+      this.validation.set(row + ':' + col, rule);
+      return range;
+    };
+    return range;
+  }
+}
+
+const systems = {
+  'All Expenses': new Sheet('All Expenses', 5, ['Date', 'Amount', 'Category', 'Payment Account', 'Account Type', 'Description', 'Recorded At', 'Transaction ID']),
+  'Card Bill Payments': new Sheet('Card Bill Payments', 5, ['Due Cycle', 'Credit Card', 'Statement Through', 'Paid On', 'Amount', 'Paid From', 'Status', 'Recorded At', 'Transaction ID', 'Covered Due Cycles']),
+  'Credit Cards': new Sheet('Credit Cards', 5, ['Credit Card', 'Credit Limit', 'Outstanding', 'Available Limit', 'Utilization', 'CIBIL Status', '30% Threshold', '15% Target', 'Statement Day', 'Due Day', 'Next Bill Payment Date', 'Payment Strategy'], [
+    ['Personal Card', 5000, 0, 5000, 0, '', 1500, 750, 20, 10, '', 'Two-Part Payment'], [], ['Portfolio total', 5000]
+  ]),
+  'Credit Transactions': new Sheet('Credit Transactions', 5, ['Purchase Date', 'Credit Card', 'Category', 'Description', 'Purchase Amount', 'Paid Amount', 'Remaining', 'Paid Via Bank']),
+  Dashboard: new Sheet('Dashboard', 1, ['=SUM(ExpenseLedger[Amount])']),
+  Trends: new Sheet('Trends', 1, ['=SUM(ImportedMonths[Actual Spend])']),
+  Settings: new Sheet('Settings', 6, ['Category', 'Monthly Budget', '', 'Payment Account', '', 'Payment Account', 'Account Kind', '', 'Preference', 'Value'], [
+    ['Dining', 500, '', 'Personal Card', '', 'Checking', 'Bank Account', '', 'Currency Format', 'Indian'],
+    ['', '', '', '', '', 'Savings', 'Bank Account', '', 'Currency Symbol', '₹'],
+    ['', '', '', '', '', 'Cash', 'Wallet', '', 'Locale', 'en-IN'],
+    ['', '', '', '', '', 'Digital Wallet', 'Wallet', '', 'Currency Preview', 1234.5]
+  ])
+};
+const properties = new Map();
+const dashboard = systems.Dashboard;
+dashboard.getRange('G4').setValue('December 2026');
+dashboard.getRange('B12').setFormula('=REPT("█",4)');
+dashboard.getRange('I28').setFormula('=Settings!AH2');
+systems.Trends.getRange('A4').setValue(2026);
+systems.Settings.getRange('R1000').setFormula('=1');
+systems['All Expenses'].formats.set('6:1', { background: '#f1f6f7', numberFormat: 'dd mmm yyyy', font: 'Aptos' });
+systems.Settings.formats.set('7:4', { background: '#ffffff', font: 'Aptos', align: 'left' });
+systems.Settings.formats.set('10:8', { numberFormat: '₹0.00' });
+systems.Settings.heights.set(7, 32);
+systems['Credit Transactions'].formats.set('6:5', { numberFormat: '₹0.00', font: 'Aptos' });
+systems['Credit Transactions'].heights.set(6, 27);
+const owner = 'final-workbook';
+let activeId = owner;
+const active = { getId: () => activeId, getSheetByName: name => systems[name], getSpreadsheetTimeZone: () => 'UTC' };
 const app = vm.createContext({
-  Logger: { log() {} },
-  PropertiesService: {
-    getScriptProperties: () => ({
-      getProperty: key => properties.get(key),
-      setProperty: (key, value) => properties.set(key, value),
-      deleteProperty: key => properties.delete(key)
-    })
-  },
-  LockService: {
-    getScriptLock() {
-      let held = false;
-      return { waitLock() { held = true; }, hasLock() { return held; }, releaseLock() { held = false; } };
-    }
-  },
+  Date: TrackerDate, Logger: { log() {} },
   Utilities: {
-    formatDate(date, _zone, pattern) {
-      const timestamp = date.toISOString();
-      if (pattern === 'yyyy-MM') return timestamp.slice(0, 7);
-      if (pattern === 'yyyy-MM-dd') return timestamp.slice(0, 10);
-      return timestamp.slice(0, 19).replace('T', ' ');
-    }
+    formatDate(date, zone, format) {
+      if (format === 'MMMM yyyy') return new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'long', year: 'numeric' }).format(date);
+      return new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(date).slice(0, format === 'yyyy-MM' ? 7 : 10);
+    },
+    parseDate(date) { return new TrackerDate(date + 'T00:00:00Z'); }
   },
   Session: { getScriptTimeZone: () => 'UTC' },
-  CalendarApp: {
-    getDefaultCalendar: () => ({
-      getEvents: (start, end) => events.filter(event => !event.deleted && event.getStartTime() >= start && event.getStartTime() < end),
-      createEvent(title, start, end) {
-        const event = makeEvent(title, start, null, end);
-        events.push(event);
-        scheduled.push(title);
-        return event;
+  HtmlService: {
+    createHtmlOutput: content => ({
+      content, setTitle() { return this; }, addMetaTag() { return this; },
+      setFaviconUrl(url) { this.faviconUrl = url; return this; }
+    })
+  },
+  SpreadsheetApp: {
+    getActiveSpreadsheet: () => active, flush() {},
+    Direction: { UP: 'UP' },
+    BorderStyle: { SOLID: 'SOLID' },
+    DataValidationCriteria: { VALUE_IN_RANGE: 'VALUE_IN_RANGE' },
+    getUi: () => ({ alert() {}, ButtonSet: { OK: 1 } }),
+    newDataValidation: () => ({
+      requireValueInList() { this.type = 'VALUE_IN_LIST'; return this; },
+      requireValueInRange(range, showDropdown) { this.type = 'VALUE_IN_RANGE'; this.criteria = [range, showDropdown]; return this; },
+      setAllowInvalid(value) { this.allowInvalid = value; return this; },
+      build() {
+        return { getCriteriaType: () => this.type, getCriteriaValues: () => this.criteria, getAllowInvalid: () => this.allowInvalid };
       }
     })
   },
-  SpreadsheetApp: { flush() {} },
-  bills,
-  rawRows,
-  syncCalls
+  PropertiesService: { getScriptProperties: () => ({
+    getProperty: key => properties.get(key), setProperty: (key, value) => properties.set(key, value),
+    deleteProperty: key => properties.delete(key)
+  }) },
+  LockService: { getScriptLock() {
+    let held = false;
+    return { waitLock() { held = true; }, tryLock() { held = true; return true; }, hasLock() { return held; }, releaseLock() { held = false; } };
+  } }
 });
-
-const source = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'ExpensoSync.gs'), 'utf8');
 vm.runInContext(source, app);
-vm.runInContext(`
-  getTracker_ = () => ({ getId: () => 'production-tracker', getSheetByName: () => ({}), getSpreadsheetTimeZone: () => 'UTC' });
-  getAppSettings = () => ({
-    cards: [{ name: 'Personal Card', due_day: 15, statement_day: 20, preferred_strategy: 'single_payment' }],
-    accounts: [{ name: 'Checking', type: 'Bank Account' }, { name: 'Savings', type: 'Bank Account' }],
-    categories: [], currencyFormat: '0.00'
-  });
-  billRows_ = () => bills;
-  appendBillRows_ = (_sheet, rows) => bills.push(...rows);
-  ledgerRows_ = () => rawRows;
-  refreshCardTransactions_ = () => { syncCalls.report++; };
-`, app);
+assert.doesNotMatch(source, /DriveApp|Raw_Expenses|Settings_and_Categories|Card_Bill_Payments|localStorage/);
+assert.doesNotMatch(source, /CalendarApp|EXPENSO_REMINDERS_PENDING|scheduleCreditCardReminders/);
+properties.set('EXPENSO_SHEET_ID', owner);
+const defaultIcon = app.doGet().faviconUrl;
+assert.match(defaultIcon, /^https:\/\/.*\/expenso_app_icon\.png$/);
+assert.ok(app.doGet().content.includes('id="expensoBrandIcon" src="' + defaultIcon + '"'));
+properties.set('EXPENSO_ICON_URL', 'https://example.invalid/custom.png?size=192&v=2');
+const customIcon = app.doGet();
+assert.equal(customIcon.faviconUrl, 'https://example.invalid/custom.png?size=192&v=2');
+assert.ok(customIcon.content.includes('custom.png?size=192&amp;v=2'));
+properties.set('EXPENSO_ICON_URL', 'not-a-png');
+assert.equal(app.doGet().faviconUrl, defaultIcon);
+properties.delete('EXPENSO_ICON_URL');
+assert.equal(app.getAppSettings().locale, 'en-IN');
+const modes = Object.fromEntries(app.getAppSettings().accounts.map(account => [account.name, account.paymentMode]));
+assert.deepEqual(modes, { 'Personal Card': 'credit', Checking: 'debit', Savings: 'debit', Cash: 'cash', 'Digital Wallet': 'debit' });
+assert.equal(app.syncDailyTransactionsToDriveVault_().skipped, true);
+const initialDashboardWrites = dashboard.writes.length;
+const html = app.getFintechAppHtml_();
+const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
+new vm.Script(script);
+assert.deepEqual([...html.matchAll(/data-payment-mode="([^"]+)"/g)].map(match => match[1]), ['cash','credit','debit']);
+assert.match(html, /id="accountsDialog"/);
+const browser = vm.createContext({ sample: app.getAppSettings() });
+function clientFunction(name) {
+  const start = script.indexOf('    function ' + name + '(');
+  assert.ok(start >= 0);
+  return script.slice(start, script.indexOf('\n    }', start) + 6);
+}
+vm.runInContext([
+  "let paymentAccounts, accountTypes, accountModes, cashAccount, cardsMetadata;",
+  clientFunction('availableAccounts'), clientFunction('applyAccounts'), 'applyAccounts(sample);'
+].join('\n'), browser);
+for (const [mode, names] of Object.entries({
+  cash: ['Cash'], credit: ['Personal Card'], debit: ['Checking', 'Savings', 'Digital Wallet'], cc_settle: ['Checking', 'Savings']
+})) {
+  assert.deepEqual(Array.from(browser.availableAccounts(mode)), names);
+}
 
-const today = new Date();
-const due = new Date(today.getFullYear(), today.getMonth() + 1, 12, 9);
-const cycle = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}`;
-const title = `[Expenso Remind] Due date: Personal Card (${cycle})`;
-const calendarEvent = makeEvent(title, due, trackerId);
-const foreignDue = makeEvent(title, due, 'test-tracker');
-events.push(calendarEvent, foreignDue);
-const date = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10);
-rawRows.push([date, date, 125.75, 'Expense', 'Personal Card', 'Older charge']);
-rawRows.push([date, date, 74.25, 'Expense', 'Personal Card', 'Newer charge']);
-const payload = {
-  id: 'payment-id-test-0001', card: 'Personal Card', account: 'Checking',
-  amount: 50, date, confirmedFull: false
-};
-const log = value => app.logCreditCardBillPayment(value);
-assert.equal(app.getCardSettlementQuote(payload).amount, 200);
-assert.equal(log({ ...payload, amount: 0 }).success, false);
-assert.equal(log({ ...payload, date: '2026-02-30' }).success, false);
-assert.equal(log(payload).status, 'Partial');
-assert.equal(log(payload).success, true, 'Same request is idempotent');
-assert.equal(app.getCardSettlementQuote(payload).amount, 150);
-assert.equal(app.syncRecentChanges_().success, true);
-assert.equal(calendarEvent.deleted, false, 'A partial payment leaves the due reminder in place');
-assert.equal(scheduled.length, 0, 'The short job never schedules reminders');
-const full = { ...payload, id: 'payment-id-test-0002', account: 'Savings', confirmedFull: true };
-assert.equal(log({ ...full, amount: 200 }).refreshQuote, true, 'A stale quote is rejected');
-assert.equal(log({ ...full, amount: 150 }).status, 'Paid');
-assert.equal(app.getCardSettlementQuote(payload).amount, 0);
-assert.equal(bills.length, 2);
-assert.equal(app.billRecord_(bills[0])['Payment Status'], 'Partial');
-assert.equal(app.billRecord_(bills[1])['Covered Due Cycles'], '|' + cycle + '|');
-assert.equal(properties.get('EXPENSO_SYNC_PENDING'), 'true');
-assert.equal(properties.get('EXPENSO_REMINDERS_PENDING'), 'true');
-const attribution = app.cardActivity_(rawRows, bills, 'Personal Card').purchases;
-assert.deepEqual(Array.from(attribution[0].banks, entry => Array.from(entry)), [['Checking', 5000], ['Savings', 7575]]);
-assert.deepEqual(Array.from(attribution[1].banks, entry => Array.from(entry)), [['Savings', 7425]]);
-assert.equal(calendarEvent.deleted, false, 'Save returns before Calendar work');
+activeId = 'copied-workbook';
+assert.throws(app.getAppSettings, /another spreadsheet/);
+activeId = owner;
+dashboard.getRange('G4').setValue('November 2026');
+app.onEdit({ range: dashboard.getRange('G4'), source: active });
+assert.equal(properties.has('EXPENSO_SYNC_PENDING'), false);
 
-const statementTitle = `[Expenso Remind] Statement date: Personal Card (${cycle})`;
-const obsolete = makeEvent(statementTitle, due, trackerId);
-const legacy = makeEvent(title, due, null);
-const otherCard = makeEvent(`[Expenso Remind] Due date: Another card (${cycle})`, due, trackerId);
-const pastReminder = makeEvent(title, new Date(today.getTime() - 60000), trackerId);
-events.push(obsolete, legacy, otherCard, pastReminder);
+function expense(id, date, amount, account = 'Personal Card') {
+  return { id: 'expense-record-' + id, date, amount, account, category: 'Dining', description: 'Test purchase' };
+}
+const first = { ...expense('0001', '2026-11-15', 125.75), paymentMode: 'credit' };
+assert.equal(app.logExpenseFromWebApp({ ...first, paymentMode: 'debit' }).success, false);
+assert.equal(app.logExpenseFromWebApp(first).success, true);
+assert.equal(app.logExpenseFromWebApp(first).success, true);
+assert.equal(app.logExpenseFromWebApp(expense('0002', '2026-11-20', 74.25)).success, true);
+assert.equal(app.logExpenseFromWebApp(expense('0003', '2026-11-29', 40)).success, true);
+assert.equal(app.logExpenseFromWebApp(expense('0004', '2026-11-02', 5, 'Checking')).success, true);
+assert.equal(app.logExpenseFromWebApp(expense('0005', '2026-02-30', 10)).success, false);
+assert.equal(app.logExpenseFromWebApp(expense('0006', '2026-11-30', 0.001)).success, false);
+const expenses = systems['All Expenses'].rows.slice(5);
+assert.equal(expenses.length, 4);
+assert.deepEqual(expenses.map(row => row[7]), ['expense-record-0003', 'expense-record-0002', 'expense-record-0001', 'expense-record-0004']);
+assert.equal(systems['Credit Transactions'].rows.slice(5).length, 3);
+assert.deepEqual(systems['All Expenses'].formats.get('9:1'), { ...systems['All Expenses'].formats.get('6:1'), background: '#f1f6f7' });
+assert.deepEqual(systems['Credit Transactions'].formats.get('8:5'), systems['Credit Transactions'].formats.get('6:5'));
+assert.equal(systems['Credit Transactions'].formats.get('7:5').background, '#f1f6f7');
+assert.equal(systems['Credit Transactions'].formats.get('8:8').alignment, 'right');
+assert.equal(systems['Credit Transactions'].getRowHeight(8), 27);
+assert.deepEqual(expenses.map(row => row[4]), ['Credit Account', 'Credit Account', 'Credit Account', 'Debit Account']);
+assert.ok(expenses[0][6] instanceof Date);
+assert.equal(expenses[0][5], 'Test purchase');
+assert.equal(systems['Credit Transactions'].rows[5][7], 'Not Paid Yet');
+assert.match(systems['Credit Cards'].getRange('C6').getFormula(), /'All Expenses'/);
+assert.equal(dashboard.getRange('B12').getFormula(), '=REPT("█",4)');
+assert.equal(dashboard.getRange('I28').getFormula(), '=Settings!AH2');
 
-assert.equal(app.syncRecentChanges_().removed, 1);
-assert.equal(syncCalls.report, 2);
-assert.equal(calendarEvent.deleted, true, 'The short job removes this tracker’s paid due reminder');
-assert.equal(scheduled.length, 0, 'Paid reminder cleanup never creates events');
-assert.equal(obsolete.deleted, false, 'Statement reminder is outside paid cleanup');
-assert.equal(otherCard.deleted, false);
-assert.equal(pastReminder.deleted, false);
-assert.equal(foreignDue.deleted, false);
-assert.equal(legacy.deleted, false);
+const request = { card: 'Personal Card', date: '2026-12-01' };
+assert.equal(app.getAppSettings().timeZone, 'Asia/Kolkata');
+clock = '2026-11-30T20:30:00Z';
+assert.equal(app.getCardSettlementQuote(request).success, true, 'The Indian tracker has reached December even if the imported spreadsheet is on UTC');
+clock = '2026-12-02T10:00:00Z';
+assert.match(app.getCardSettlementQuote({ ...request, card: 'Removed Card' }).error, /card is unavailable/);
+assert.equal(app.getCardSettlementQuote({ ...request, date: '2026-11-31' }).error, 'Choose a valid payment date.');
+assert.match(app.getCardSettlementQuote({ ...request, date: '2026-12-03' }).error, /on or before 2026-12-02/);
+const todayQuote = app.getCardSettlementQuote(request);
+assert.equal(todayQuote.statementThrough, '2026-12-01');
+assert.equal(todayQuote.cycle, '2026-12');
+assert.equal(todayQuote.amount, 240, 'The default includes purchases through the payment date');
+assert.equal(app.getCardSettlementQuote({ ...request, date: '2026-12-02' }).statementThrough, '2026-12-02');
+const quote = app.getCardSettlementQuote({ ...request, statementThrough: '2026-11-20' });
+assert.equal(quote.statementThrough, '2026-11-20');
+assert.equal(quote.cycle, '2026-12');
+assert.equal(quote.amount, 200, 'Post-statement purchases are excluded from the quote');
+assert.equal(app.getCardSettlementQuote({ ...request, statementThrough: '2026-12-03' }).success, false);
+assert.throws(() => app.saveAccountSetting({ action: 'archive', name: 'Personal Card' }), /outstanding balance/);
+const partial = { ...request, statementThrough: quote.statementThrough, account: 'Checking', amount: 50, id: 'payment-record-0001' };
+assert.equal(app.logCreditCardBillPayment({ ...partial, account: 'Digital Wallet' }).success, false);
+assert.equal(app.logCreditCardBillPayment(partial).status, 'Partial');
+assert.equal(app.logCreditCardBillPayment(partial).status, 'Partial');
+assert.equal(app.getCardSettlementQuote({ ...request, statementThrough: quote.statementThrough }).amount, 150);
+const full = { ...partial, account: 'Savings', confirmedFull: true, id: 'payment-record-0002' };
+assert.equal(app.logCreditCardBillPayment({ ...full, amount: 200 }).refreshQuote, true);
+assert.equal(app.logCreditCardBillPayment({ ...full, amount: 150 }).status, 'Paid');
+assert.equal(app.logCreditCardBillPayment({ ...full, amount: 150 }).success, true);
+assert.equal(app.logCreditCardBillPayment({ ...full, amount: 150, statementThrough: '2026-11-21' }).success, false);
+assert.equal(app.getCardSettlementQuote({ ...request, statementThrough: quote.statementThrough }).amount, 0);
+assert.equal(app.getCardSettlementQuote(request).amount, 40);
+assert.equal(app.getCardSettlementQuote({ ...request, statementThrough: '2026-11-30' }).amount, 40);
+assert.equal(systems['All Expenses'].rows.slice(5).reduce((total, row) => total + row[1], 0), 245);
+const payments = systems['Card Bill Payments'].rows.slice(5);
+assert.equal(payments.length, 2);
+assert.deepEqual(Array.from(payments[1].slice(0, 7), value => value instanceof Date ? value.toISOString().slice(0, 10) : value),
+ ['2026-12', 'Personal Card', '2026-11-20', '2026-12-01', 150, 'Savings', 'Paid']);
+assert.equal(payments[1][8], 'payment-record-0002');
+assert.equal(payments[1][9], '|2026-12|');
+const report = systems['Credit Transactions'].rows.slice(5);
+assert.equal(report[0][6], 40);
+assert.equal(report[0][7], 'Not Paid Yet');
+assert.equal(report[2][7], 'Checking (50.00) · Savings (75.75)');
+report[0][6] = 0;
+assert.equal(app.syncTrackerNow_().success, true);
+assert.equal(systems['Credit Transactions'].rows[5][6], 40, 'The sheet-only refresh can rebuild card activity');
 assert.equal(app.syncRecentChanges_().skipped, true);
+assert.equal(app.logCreditCardBillPayment({ ...partial, date: '2026-11-30', id: 'payment-record-0003', amount: 151 }).success,
+  false, 'A backdated payment cannot overlap a payment already recorded');
 
-// A daily backup runs independently and leaves newly queued view/reminder work for the short job.
-vm.runInContext(`
-  getOrCreateVaultFolder_ = () => ({ getFiles: () => ({ hasNext: () => false }) });
-  getLedgerFile_ = () => ({
-    getBlob: () => ({ getDataAsString: () => '' }),
-    setContent: () => { syncCalls.drive++; }
-  });
-  queueTrackerSync_(true);
-`, app);
-assert.equal(app.syncDailyTransactionsToDriveVault_().success, true);
-assert.equal(syncCalls.drive, 1);
-assert.equal(syncCalls.report, 2);
-assert.equal(properties.get('EXPENSO_SYNC_PENDING'), 'true');
-assert.equal(properties.get('EXPENSO_REMINDERS_PENDING'), 'true');
-assert.equal(scheduled.length, 0);
+assert.equal(app.logCreditCardBillPayment({ ...full, date: '2026-12-02', statementThrough: '2026-12-02',
+  id: 'payment-record-0004', amount: 40 }).status, 'Paid');
 assert.equal(app.syncRecentChanges_().success, true);
-assert.equal(syncCalls.drive, 1, 'The short job does not touch Drive, even after it is configured');
 
-app.scheduleCreditCardReminders_();
-assert.ok(!scheduled.includes(title), 'A paid due cycle is skipped by Calendar scheduling');
-assert.ok(scheduled.length > 0, 'Other due reminders still get scheduled');
-assert.equal(obsolete.deleted, true, 'Switching to one payment removes the owned statement reminder');
-assert.equal(legacy.deleted, false, 'Unowned legacy reminders are retained by default');
-assert.equal(app.scheduleCreditCardReminders_().scheduled, 0, 'Repeated reconciliation adds no duplicates');
+const details = { credit_limit: 10000, statement_day: 31, due_day: 5, preferred_strategy: 'single_payment' };
+assert.ok(app.saveAccountSetting({ action: 'add', name: 'New Card', card: details }).cards.some(card => card.name === 'New Card'));
+assert.deepEqual(systems.Settings.formats.get('8:4'), { ...systems.Settings.formats.get('7:4'), background: '#f1f6f7' });
+assert.equal(systems.Settings.getRowHeight(8), 32);
+assert.equal(systems['Credit Cards'].rows[6][11], 'Single Due-Date Payment');
+assert.equal(systems['Credit Cards'].rows[6][10], app.nextBillPaymentFormula_(7));
+assert.match(systems['Credit Cards'].rows[6][10], /\$L7="Two-Part Payment".*TODAY\(\)\+5.*TODAY\(\)\+20/);
+assert.equal(systems['Credit Cards'].formats.get('7:2').background, '#f1f6f7');
+assert.equal(systems['Credit Cards'].rows[6].length, 12);
+assert.equal(systems['Credit Cards'].rows[8][1], '=SUM(B6:B7)');
+assert.ok(app.saveAccountSetting({ action: 'edit', name: 'New Card', card: { ...details, due_day: 8 } }).cards.some(card => card.due_day === 8));
+assert.ok(!app.saveAccountSetting({ action: 'archive', name: 'New Card' }).cards.some(card => card.name === 'New Card'));
+const shortMonth = app.statementQuote_([], [], { name: 'New Card', statement_day: 31, due_day: 5 }, '2026-03-05', '');
+assert.equal(shortMonth.statementThrough, '2026-03-05');
+assert.equal(shortMonth.cycle, '2026-03');
 
-const original = events.find(event => !event.deleted && event.getTag() === trackerId && event.getStartTime() > today);
-const duplicate = makeEvent(original.getTitle(), original.getStartTime(), trackerId);
-events.push(duplicate);
-assert.equal(app.scheduleCreditCardReminders_().cleaned, 1);
-assert.equal(duplicate.deleted, true, 'Duplicate event owned by the tracker is removed');
-
-properties.set('EXPENSO_ADOPT_LEGACY_REMINDERS', 'true');
-assert.equal(app.scheduleCreditCardReminders_().cleaned, 1);
-assert.equal(legacy.deleted, true, 'Explicit migration reconciles old reminders');
-assert.equal(properties.has('EXPENSO_ADOPT_LEGACY_REMINDERS'), false);
-assert.equal(foreignDue.deleted, false);
-console.log('Apps Script balance quotes, FIFO attribution, separate backup and paid reminder cleanup passed.');
-
-// Card logging writes the source row and refreshes the existing report before returning.
-const expenseRows = [];
-const reportRows = [["Purchase Date", "Credit Card", "Category", "Description", "Purchase Amount",
-  "Paid Amount", "Remaining", "Paid Via Bank"]];
-let reportName = 'Card_Transactions';
-let reportWrites = 0;
-const styledRows = [];
-function recordRowStyle(range, sheet, row, column, count, width) {
-  for (const method of ['setFontFamily', 'setFontSize', 'setFontColor', 'setFontWeight',
-    'setVerticalAlignment', 'setHorizontalAlignments', 'setBorder', 'setWrap']) {
-    range[method] = function() { return this; };
-  }
-  range.setBackgrounds = function(backgrounds) {
-    styledRows.push({ sheet, row, column, count, width, backgrounds: JSON.parse(JSON.stringify(backgrounds)) });
-    return this;
-  };
-  return range;
-}
-const expenseSheet = {
-  getLastColumn: () => 11,
-  getLastRow: () => expenseRows.length + 1,
-  getMaxRows: () => 100,
-  setRowHeights() {},
-  getRange: (row, column, count, width) => recordRowStyle({
-    setNumberFormats() { return this; },
-    setValues(values) { expenseRows.push(...values); return this; },
-    createTextFinder(id) {
-      return { matchEntireCell() { return this; }, findNext() { return expenseRows.find(row => row[8] === id); } };
-    }
-  }, 'expenses', row, column, count, width)
-};
-const reportSheet = {
-  getLastRow: () => reportRows.length,
-  getMaxRows: () => 100,
-  setName: name => { reportName = name; },
-  setRowHeights() {},
-  getRange: (row, column, count, width) => recordRowStyle({
-    getValues: () => [reportRows[0]],
-    setNumberFormats() { return this; },
-    setValues(values) { reportRows.splice(1, reportRows.length - 1, ...values); reportWrites++; return this; }
-  }, 'card report', row, column, count, width)
-};
-const expenseApp = vm.createContext({
-  Logger: app.Logger, LockService: app.LockService,
-  SpreadsheetApp: { ...app.SpreadsheetApp, BorderStyle: { SOLID: 'SOLID' } },
-  PropertiesService: app.PropertiesService, Utilities: app.Utilities,
-  expenseRows, expenseSheet,
-  getReport: name => name === reportName ? reportSheet : null
-});
-vm.runInContext(source, expenseApp);
-vm.runInContext(`
-  getTracker_ = () => ({
-    getSheetByName: name => name === 'Raw_Expenses' ? expenseSheet : getReport(name),
-    getSpreadsheetTimeZone: () => 'UTC'
-  });
-  expenseSettings_ = () => ({
-    categories: ['Dining'],
-    accounts: [{ name: 'Personal Card', type: 'Credit' }, { name: 'Checking', type: 'Bank Account' }],
-    currencyFormat: '0.00'
-  });
-  trackerCards_ = () => [{ name: 'Personal Card' }];
-  ledgerRows_ = () => expenseRows;
-  billRows_ = () => [];
-`, expenseApp);
-const expense = {
-  id: 'expense-id-test-0001', category: 'Dining', account: 'Personal Card',
-  amount: 123.45, date, description: 'Card purchase'
-};
-assert.equal(expenseApp.logExpenseFromWebApp(expense).success, true);
-assert.equal(reportName, 'Credit Card Transactions');
-assert.equal(reportRows.length, 2);
-assert.deepEqual(Array.from(reportRows[1]), [date, 'Personal Card', 'Dining', 'Card purchase', 123.45, 0, 123.45, '']);
-assert.equal(expenseApp.logExpenseFromWebApp(expense).success, true);
-assert.equal(expenseRows.length, 1, 'Repeating the same purchase does not duplicate it');
-assert.equal(expenseApp.logExpenseFromWebApp({ ...expense, id: 'expense-id-test-0002', account: 'Checking' }).success, true);
-assert.equal(reportWrites, 1, 'Bank transactions keep the fast path');
-assert.deepEqual(styledRows, [
-  { sheet: 'expenses', row: 2, column: 1, count: 1, width: 11, backgrounds: [Array(11).fill('#FAF8FD')] },
-  { sheet: 'card report', row: 2, column: 1, count: 1, width: 8, backgrounds: [Array(8).fill('#FAF8FD')] },
-  { sheet: 'expenses', row: 3, column: 1, count: 1, width: 11, backgrounds: [Array(11).fill('#F1EDF8')] }
-]);
-
-reportRows[0] = ['Another layout'];
-const queued = expenseApp.logExpenseFromWebApp({ ...expense, id: 'expense-id-test-0003' });
-assert.equal(queued.success, true, 'Report problems never undo a saved expense');
-assert.equal(queued.cardReportPending, true);
-assert.equal(expenseRows.length, 3);
-assert.equal(reportWrites, 1, 'An unrelated report layout stays intact');
-console.log('Credit purchase updates and safely renames the card report before confirming the save.');
-
-// Verify default Drive isolation and reject copied or conflicting bindings.
-const folders = new Map();
-const files = new Map();
-const projects = new Map();
-let sheetId = 'sheet-prod';
-let nextDriveId = 0;
-const iterator = values => {
-  let i = 0;
-  return { hasNext: () => i < values.length, next: () => values[i++] };
-};
-function newFolder(name) {
-  let description = '';
-  const id = 'folder-' + ++nextDriveId;
-  const entry = { name };
-  const folder = {
-    getId: () => id,
-    getName: () => entry.name,
-    setName: value => { entry.name = value; },
-    getDescription: () => description,
-    setDescription: value => { description = value; },
-    getParents: () => iterator([root]),
-    getFiles: () => iterator([...files.values()].filter(file => file.folder === folder)),
-    getFilesByName: filename => iterator([...files.values()].filter(file =>
-      file.folder === folder && file.name === filename
-    )),
-    createFile(filename, content = '') {
-      const id = 'file-' + ++nextDriveId;
-      const file = {
-        folder, name: filename, getId: () => id, getParents: () => iterator([file.folder]),
-        getName: () => file.name, setName: value => { file.name = value; },
-        moveTo: destination => { file.folder = destination; },
-        getBlob: () => ({ getDataAsString: () => content }),
-        setContent: value => { content = value; }
-      };
-      files.set(id, file);
-      return file;
-    }
-  };
-  entry.folder = folder;
-  folders.set(id, entry);
-  return folder;
-}
-const root = {
-  createFolder: newFolder,
-  getFoldersByName: name => iterator([...folders.values()].filter(item => item.name === name).map(item => item.folder))
-};
-const legacyFolder = newFolder('Expenso_Vault');
-const legacyLedger = legacyFolder.createFile('expenso_master_transactions.jsonl', '{"Amount (₹)":42}  \n');
-const priorSnapshot = legacyFolder.createFile('expenso_snapshot_2026-11-29.jsonl');
-const priorConfig = legacyFolder.createFile('expenso_cards_config.json');
-const drive = vm.createContext({
-  PropertiesService: {
-    getScriptProperties() {
-      if (!projects.has(sheetId)) projects.set(sheetId, new Map());
-      const props = projects.get(sheetId);
-      return { getProperty: key => props.get(key), setProperty: (key, value) => props.set(key, value) };
-    }
-  },
-  DriveApp: {
-    createFolder: newFolder,
-    getFoldersByName: root.getFoldersByName,
-    getFolderById: id => folders.get(id).folder,
-    getFileById: id => files.get(id)
-  },
-  SpreadsheetApp: { getActiveSpreadsheet: () => ({ getId: () => sheetId, getSheetByName: () => null }) },
-  LockService: app.LockService,
-  Logger: app.Logger,
-  MimeType: { PLAIN_TEXT: 'text/plain' }
-});
-vm.runInContext(source, drive);
-const initializeVault = () => vm.runInContext(`
-  (() => {
-    const folder = getOrCreateVaultFolder_();
-    if (!getLedgerFile_(folder)) createLedgerFile_(folder, '');
-    return getLedgerFile_(folder).getId();
-  })()
-`, drive);
-const productionLedger = initializeVault();
-assert.equal(initializeVault(), productionLedger);
-assert.equal(files.get(productionLedger).folder.getName(), 'Expenso Vault');
-assert.notEqual(projects.get(sheetId).get('EXPENSO_VAULT_FOLDER_ID'), legacyFolder.getId());
-sheetId = 'sheet-review';
-const reviewLedger = initializeVault();
-assert.notEqual(productionLedger, reviewLedger);
-const reviewProps = projects.get(sheetId);
-reviewProps.set('EXPENSO_LEDGER_FILE_ID', productionLedger);
-assert.throws(initializeVault, /outside this tracker/);
-reviewProps.set('EXPENSO_LEDGER_FILE_ID', reviewLedger);
-reviewProps.set('EXPENSO_VAULT_FOLDER_ID', projects.get('sheet-prod').get('EXPENSO_VAULT_FOLDER_ID'));
-assert.throws(initializeVault, /already belongs to a different tracker/);
-sheetId = 'copied-sheet';
-projects.set(sheetId, new Map(projects.get('sheet-prod')));
-assert.throws(initializeVault, /bound to another spreadsheet/);
-
-sheetId = 'legacy-tracker';
-projects.set(sheetId, new Map([
-  ['EXPENSO_VAULT_FOLDER_ID', legacyFolder.getId()],
-  ['EXPENSO_LEDGER_FILE_ID', legacyLedger.getId()]
-]));
-assert.equal(initializeVault(), legacyLedger.getId(), 'Existing explicit vault stays connected');
-assert.equal(legacyFolder.getName(), 'Expenso Vault');
-vm.runInContext(`
-  ledgerRows_ = () => [["2026-11-29 17:00:00", "2026-11-28", 123, "Dining", "Bank", "", "", "2026-11", "ledger-test-id", "Expense", ""]];
-  billRows_ = () => [];
-`, drive);
-const firstBackup = drive.syncDailyTransactionsToDriveVault_();
-assert.equal(firstBackup.success, true, firstBackup.error);
-assert.equal(firstBackup.appended, 1, 'Date of transaction does not prevent catch-up after a missed run');
-const content = legacyLedger.getBlob().getDataAsString();
-assert.ok(content.startsWith('{"Amount (₹)":42}  \n'), 'Original ledger lines are preserved exactly');
-assert.equal(content.trimEnd().split('\n').length, 2);
-assert.equal(drive.syncDailyTransactionsToDriveVault_().appended, 0);
-assert.equal(legacyLedger.getBlob().getDataAsString(), content);
-assert.deepEqual([...files.values()].filter(file => file.folder === legacyFolder), [legacyLedger]);
-assert.equal(priorSnapshot.folder.getName(), 'Expenso Vault Archive - legacy-tracker');
-assert.equal(priorSnapshot.folder, priorConfig.folder);
-console.log('Drive vault ownership, exact folder naming, legacy archiving and idempotent daily append passed.');
+assert.equal(systems.Settings.getRange('D8').getValue(), 'New Card', 'Archiving keeps the historical classification lookup');
+assert.match(systems.Settings.getRange('D8').getNotes()[0][0], /archived payment account/);
+assert.ok(app.saveAccountSetting({ action: 'add', name: 'New Card', card: details }).cards.some(card => card.name === 'New Card'));
+assert.equal(systems.Settings.getRange('D8').getNotes()[0][0], '');
+assert.ok(app.saveAccountSetting({ action: 'add', name: 'New Bank' }).accounts.some(account => account.name === 'New Bank' && account.paymentMode === 'debit'));
+assert.equal(systems.Settings.getRange('F11').getValue(), 'New Bank');
+assert.equal(systems.Settings.getRange('G11').getValue(), 'Bank Account');
+app.saveAccountSetting({ action: 'edit', name: 'New Bank', kind: 'Wallet' });
+assert.equal(systems.Settings.getRange('G11').getValue(), 'Wallet');
+app.saveAccountSetting({ action: 'archive', name: 'New Bank' });
+assert.equal(systems.Settings.getRange('F11').getValue(), 'New Bank');
+assert.ok(!app.getAppSettings().accounts.some(account => account.name === 'New Bank'));
+assert.equal(app.logExpenseFromWebApp({ ...expense('0007', '2026-12-02', 8, 'Cash'), paymentMode: 'cash' }).success, true);
+assert.equal(systems['All Expenses'].getRange('E6').getValue(), 'Debit Account');
+const logged = systems['All Expenses'].getRange('A6');
+app.onEdit({ range: logged, source: active });
+assert.equal(properties.get('EXPENSO_SYNC_PENDING'), 'true');
+assert.equal(app.syncRecentChanges_().success, true);
+assert.equal(dashboard.writes.length, initialDashboardWrites + 1, 'Only the test changed the selected month. App operations never write the Dashboard.');
+console.log('Current workbook logging, statement payments, payment date formulas, and account management passed.');
