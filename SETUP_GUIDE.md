@@ -1,39 +1,87 @@
-# Expenso setup and recovery
+# Expenso setup
 
-## Deploy a tracker
+## 1. Prepare the tracker
 
-1. Upload the XLSX to Drive and save it as a native Google Sheet. For a fresh tracker, use the wizard’s `Expenso_New_Tracker.xlsx`. For testing, use a separate spreadsheet copy so its vault and reminder ownership have a distinct spreadsheet ID.
-2. Open **Extensions → Apps Script** in that sheet. Paste `scripts/ExpensoSync.gs` into the editor and save. Reload the sheet and run **Expenso → Setup All Automated Triggers & Reminders**. Approve the requested access and confirm the Drive vault name in the setup summary.
-3. Deploy as a web app with **Execute as → Me** and **Who has access → Only myself** for personal use. Sign in on your phone with the deployment account, open the URL, and add it to your home screen.
-4. In the test spreadsheet, log a card purchase and confirm it appears in `Credit Card Transactions` and once in monthly spending. Use **Record paid card bill**, choose the card, payment date and bank, and confirm the fetched balance. Leave **Pay remaining balance** checked for a full payment. Uncheck it to enter a smaller payment. Verify the payment in `Card_Bill_Payments` and confirm the card balance falls while monthly spending stays the same.
-5. Run **Sync Transactions to Drive Vault Now**. Inspect the test vault and check the purchase’s **Paid Via Bank** column in `Credit Card Transactions`. Confirm the upcoming due-date reminder for that paid cycle has been removed from Calendar. Use the test spreadsheet and test vault when exercising restore.
+- **If you already use Expenso in Google Sheets**, make a dated copy of the live sheet for testing. It has the latest transactions.
+- **For a fresh setup**, run `python scripts/setup_tracker.py` from the project folder. Complete **Preferences → Categories → Accounts → Review**, then download `Expenso_New_Tracker.xlsx`. Setup starts with INR, Cash, and the current month in the selected time zone. The download contains your settings and empty transaction ledgers. If the browser does not open, use the local URL shown in the terminal. Press **Ctrl+C** to stop setup after downloading.
+- **For the mobile app**, upload a copy of the generated workbook, open it in Google Sheets, and choose **File → Save as Google Sheets**. Verify the seven tabs after conversion. [Google’s Excel conversion instructions](https://support.google.com/docs/answer/9331167)
+- **For Excel-only use**, open the generated workbook directly. Verify the display using your Excel region settings. [Microsoft’s number-format guidance](https://support.microsoft.com/en-us/excel/review-guidelines-for-customizing-a-number-format)
 
-For a script-only update, use **Deploy → Manage deployments → Edit → New version** to keep your URL. Run **Setup All Automated Triggers & Reminders** again on the existing spreadsheet to install queued background sync, update formulas, and hide ledger metadata. Setup renames the existing `Card_Transactions` report to `Credit Card Transactions` and keeps your live expense and payment history in place. To adopt the latest workbook layout and formulas, convert and validate the updated XLSX in a separate Google Sheets copy first.
+When replacing an existing tracker, compare the **All Expenses** and **Card Bill Payments** row counts, transaction IDs, spending totals, and card balances with your active ledger. Carry over any records added during testing before switching.
 
-## Phone shortcut icon
+## 2. Connect the Apps Script project
 
-For the deployed app’s browser icon, host `assets/expenso_app_icon.png` at a direct HTTPS URL that opens the PNG without signing in. In **Apps Script → Project settings → Script properties**, set `EXPENSO_ICON_URL` to that URL, then redeploy and recreate the home-screen shortcut so the phone can pick up the new icon. Apps Script serves the browser icon through its outer page. [Google Apps Script favicon documentation](https://developers.google.com/apps-script/reference/html/html-output#setFaviconUrl(String))
+1. From the native Google Sheet, open **Extensions → Apps Script**. Copy the contents of [scripts/ExpensoSync.gs](scripts/ExpensoSync.gs) into the project and save. Use a single copy of the Expenso source in that project. [Google’s bound script guide](https://developers.google.com/apps-script/guides/bound)
+2. Under **Project settings → Script properties**, add `EXPENSO_SHEET_ID`. Set it to the spreadsheet ID between `/d/` and `/edit` in the Google Sheets URL. Use the ID of the sheet this deployment should write to. The web app needs this property because Apps Script’s active-spreadsheet lookup is unavailable when the project runs as a web app. [Google’s bound script guide](https://developers.google.com/apps-script/guides/bound#special_methods)
+3. Under **File → Settings**, set the spreadsheet locale to **India** for INR formatting and set its time zone to the one chosen in setup. Match the Apps Script time zone and **Settings → Preferences → Tracker Time Zone**. [Google’s locale and time-zone instructions](https://support.google.com/docs/answer/58515)
+4. If upgrading an older deployment, open **Triggers** and remove any Expenso timers for `scheduleCreditCardReminders_`, `syncDailyTransactionsToDriveVault_`, or `syncRecentChanges_`. Saving a credit purchase or a bill payment refreshes credit activity. You can also run **Expenso → Refresh Card Activity** from the sheet. Review any remaining events from the previous version in Google Calendar.
 
-On an iPhone, if the browser’s home-screen shortcut still uses a generic icon, save the Expenso PNG to your phone. In **Shortcuts**, create an **Open URLs** shortcut with your deployment link. Choose **Add to Home Screen**, tap the icon, and choose the PNG from Photos or Files. [Apple’s custom shortcut icon instructions](https://support.apple.com/guide/shortcuts/add-a-shortcut-to-the-home-screen-apd735880972/ios)
+## 3. Deploy or update the mobile app
 
-## Drive vault isolation and recovery
+**First deployment.** In Apps Script, choose **Deploy → New deployment → Web app**. For a personal tracker, set **Execute as** to **Me** and **Who has access** to **Only myself**. Deploy, approve the requested permissions, and open the deployment URL on the phone using the same Google account. [Google’s web app deployment guide](https://developers.google.com/apps-script/guides/web#deploy_a_script_as_a_web_app)
 
-A fresh setup uses `Expenso Vault/expenso_master_transactions.jsonl`. Expenso records the Drive IDs in Script Properties and records the spreadsheet ID on the vault folder. The daily trigger appends unsynced expenses and card payments to this one file, including entries missed by an earlier run. A separate 15-minute trigger refreshes `Credit Card Transactions` and removes covered due-date reminders when changes are queued. The monthly trigger schedules reminders. [Google Apps Script clock trigger reference](https://developers.google.com/apps-script/reference/script/clock-trigger-builder) [Google Apps Script Drive folder reference](https://developers.google.com/apps-script/reference/drive/folder)
+**Updating the same deployment.** Save the updated script, then choose **Deploy → Manage deployments → Edit → New version → Deploy**. This keeps the existing URL. If you switch to a different Google Sheets copy, bind the script to that copy, set its spreadsheet ID, and use its own deployment URL. [Google’s guide to creating a new version](https://developers.google.com/apps-script/guides/versions#create_a_version)
 
-An existing tracker keeps its bound folder and ledger IDs. Expenso renames the bound folder to **Expenso Vault** and moves any former daily snapshots and card configuration export to a separate `Expenso Vault Archive - <spreadsheet ID>` folder on the next backup. Use **Sync Transactions to Drive Vault Now** to run that backup immediately. If an older tracker’s vault cannot be identified from its saved bindings or its sheet-specific folder name, set `EXPENSO_VAULT_FOLDER_ID` and `EXPENSO_LEDGER_FILE_ID` in **Apps Script → Project settings → Script properties** before running setup. The file must be inside the selected folder. Expenso checks folder ownership so each spreadsheet uses its own ledger.
+Suggested deployment description
 
-If an independent test copy inherited the production project’s Script Properties, clear `EXPENSO_SHEET_ID`, `EXPENSO_VAULT_SHEET_ID`, `EXPENSO_VAULT_FOLDER_ID`, and `EXPENSO_LEDGER_FILE_ID` **in the test copy’s script project** before running setup. Verify that the setup summary names the test copy’s folder.
+> Expenso — Log cash, debit, and credit expenses, record card bill payments, and manage payment accounts in Google Sheets.
 
-**Rebuild Sheet from Drive Vault** validates the ledger and restores missing records to `Raw_Expenses` or `Card_Bill_Payments`, retaining existing rows. Review and merge any historical import export with the intended ledger before cloud recovery. Keep a copy of your spreadsheet and vault before merging histories.
+## 4. Verify the workflow on the test copy
 
-## Card reminders
+1. Open **Dashboard** and **Trends**. Try an empty month in **Dashboard!G4** using a full month name and year. The category list should show ₹0.00 for every configured category. In **Trends!A4**, enter a four-digit year and check both charts and the **Total Spending** row.
+2. Select the month and year you’re testing. Log a Cash or Debit purchase and confirm it appears once in **All Expenses**. Then log a credit purchase and confirm it also appears in **Credit Transactions** with **Not Paid Yet** in **Paid Via Bank**.
+3. In **Record paid card bill**, select the card and the bank. **Payment Date** and **Statement Through** start at today. **Statement Through** follows the payment date until you choose an earlier cutoff. The quoted balance should match unpaid purchases through that cutoff.
+4. Save the quoted full payment. Confirm the entry in **Card Bill Payments**, the reduced balance in **Credit Cards**, and the bank in **Credit Transactions**. Purchases after the cutoff stay outstanding, and the Dashboard’s purchase spending stays the same. To check a partial payment, uncheck **Pay full statement balance** and enter a smaller amount.
+5. Check **Add**, **Update**, and **Delete** under **Add Account**. Add offers **Credit Card** and **Bank Account**. Delete removes an account from future choices and retains its history. Pay off a credit card before removing it.
 
-The scheduler uses the configured statement and due days, with a three-day lead time. It updates matching future reminders and removes stale or duplicate reminders owned by the current spreadsheet. **Single Due-Date Payment** removes that card’s statement reminders. The 15-minute refresh deletes upcoming due-date reminders owned by this tracker once the cycle is fully paid. A partial payment leaves the reminder until the cycle is covered. Use **Sync Transactions to Drive Vault Now** to run cleanup immediately. Expenso estimates due cycles from the card schedule and purchase dates. Check the Apps Script, spreadsheet, and Calendar time zones during setup.
+## 5. Read card dates and refresh activity
 
-Reminders created by an older version may have no spreadsheet owner. If you have a single legacy Expenso deployment and recognize its old reminders, you can migrate them by setting `EXPENSO_ADOPT_LEGACY_REMINDERS` to `true` in that original script project, then running **Setup All Automated Triggers & Reminders**. The migration option clears itself after a successful refresh. If you have multiple legacy trackers, review and remove outdated legacy events in Calendar individually so each tracker keeps its own reminders. [Google Apps Script Calendar event reference](https://developers.google.com/apps-script/reference/calendar/calendar-event)
+- **Statement Through** is the purchase cutoff used for the payment quote and allocation. **Due Cycle** records the due month associated with the latest statement that had closed by that cutoff. **Payment Date** records when you actually paid.
+- **Next Bill Payment Date** shows the next planned date on or after today. The main payment is planned for five calendar days before the due date. **Two-Part Payment** adds an earlier date 15 days before the main one. If the configured due day falls beyond the end of a short month, the formula uses that month’s last day.
+- After editing **All Expenses** or **Card Bill Payments** directly, use **Expenso → Refresh Card Activity** to sort the expense ledger and rebuild the credit purchase view. The same command is available if the app reports that the transaction saved but the card view needs a refresh.
 
-## Local rebuilds, imports, and preview
+## 6. Add the phone shortcut
 
-- Run `python generate_tracker.py` to rebuild the existing master using its workbook settings. Optional `--config settings.json` applies supplied overrides. Prior versions are saved under `data/archive_backups`.
-- Run `python ingest_past_transactions.py --file transactions.xlsx` to preview expense and paid bill records, then add `--apply` to import them. Imports retain separate full and partial payments. Payments with a matching record ID are merged. CSV, JSON, and JSONL remain available for supported records.
-- Open `preview_expenso_web_app.html` directly or visit `/preview_expenso_web_app.html` from the local setup server. The demo resets on refresh.
+Open the deployment URL on the phone and add it to the home screen. Expenso uses its PNG by default for the browser icon and app header. To use a different image, set the optional `EXPENSO_ICON_URL` script property to a direct HTTPS PNG URL that opens without signing in. After redeploying, recreate any shortcut that still shows the older icon. [Google’s favicon documentation](https://developers.google.com/apps-script/reference/html/html-output#setFaviconUrl(String))
+
+If Safari on iPhone shows a generic tile, save the [Expenso icon PNG](assets/expenso_app_icon.png) to Photos or Files. In **Shortcuts**, create an **Open URLs** shortcut pointing to the deployment URL. Choose **Add to Home Screen**, tap the icon, and select the saved PNG. [Apple’s custom shortcut icon instructions](https://support.apple.com/guide/shortcuts/add-a-shortcut-to-the-home-screen-apd735880972/ios)
+
+## 7. Preview and test locally
+
+With Node.js installed, run the following from the project folder.
+
+```text
+node scripts/build_preview.cjs
+node tests/test_card_bills.cjs
+```
+
+Open `.preview/expenso.html` for the demo. Its fictional data comes from [scripts/preview_settings.json](scripts/preview_settings.json) and resets on reload. This is a local UI and business-logic check. Use a test Google Sheet to verify live sheet binding and deployment permissions.
+
+## 8. Generate from JSON or check a starter release
+
+To generate without the wizard, save a private `expenso_config.json` using the following shape. The wizard and JSON command share the same validation. The account lists can be empty for a Cash-only tracker.
+
+```json
+{
+  "preferences": {"start_month": "2026-12", "time_zone": "Asia/Kolkata"},
+  "categories": [{"name": "Housing", "budget": 15000}],
+  "banks": ["Main Bank"],
+  "cards": [{"name": "Rewards Card", "limit": 50000, "statement_day": 15, "due_day": 5, "strategy": "single_payment"}]
+}
+```
+
+```text
+python scripts/setup_tracker.py --config expenso_config.json
+```
+
+The command creates `outputs/Expenso_New_Tracker.xlsx`. Use `--output` to choose a new `.xlsx` filename for another copy. Existing files are protected from overwrites. Setup accepts `Asia/Kolkata` or `UTC` and the card strategies `single_payment` or `two_part`.
+
+The [public starter](templates/Expenso_Starter.xlsx) is the layout used for fresh workbooks. To rebuild it after a layout change, run `python scripts/build_starter.py PATH_TO_LAYOUT_SOURCE.xlsx` with a local design copy. Run the package audit and regression tests before publishing the replacement.
+
+```text
+python scripts/build_starter.py --check
+python -m unittest discover -s tests -p "test_tracker_setup.py"
+node tests/test_card_bills.cjs
+```
+
+For a layout release, generate a Cash-only copy and one with a bank, a credit card, and more than twelve categories. Open them in Excel, then run the verification checklist on a converted test Google Sheet. Only the audited starter belongs in Git. Keep test downloads and local settings in ignored paths.
