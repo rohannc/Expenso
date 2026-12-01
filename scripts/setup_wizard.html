@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/icon.png">
+  <title>Create an Expenso tracker</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #111827; color: #eef5f6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px 16px 40px; }
+    main { max-width: 700px; margin: auto; }
+    header { display: flex; gap: 14px; align-items: center; margin-bottom: 24px; }
+    header img { border: 1px solid #345755; border-radius: 12px; }
+    h1 { margin: 0 0 3px; font-size: clamp(24px, 5.5vw, 34px); letter-spacing: -.035em; }
+    h2 { margin: 0 0 14px; font-size: 22px; }
+    h3 { margin: 0 0 10px; font-size: 16px; }
+    p { margin: 0; line-height: 1.5; }
+    .muted { color: #b2c3cf; }
+    nav ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 0; margin: 0 0 14px; list-style: none; }
+    nav li { padding: 9px 4px; text-align: center; border: 1px solid #344458; border-radius: 9px; color: #bac8d5; font-size: 12px; }
+    nav li[aria-current="step"] { border-color: #62c59d; background: #153830; color: #d3ffec; font-weight: 700; }
+    form { padding: clamp(15px, 4vw, 26px); background: #192538; border: 1px solid #344458; border-radius: 18px; box-shadow: 0 18px 45px #080d1855; }
+    label { display: grid; min-width: 0; gap: 5px; font-size: 13px; font-weight: 650; }
+    input, select { width: 100%; min-width: 0; min-height: 44px; padding: 8px 11px; border: 1px solid #4a5d70; border-radius: 9px; background: #101b2a; color: inherit; font: 16px system-ui, sans-serif; }
+    :focus-visible { outline: 2px solid #82ebbb; outline-offset: 2px; }
+    .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .stack { display: grid; gap: 12px; }
+    .entry { padding: 12px; border: 1px solid #344458; border-radius: 12px; }
+    .entry-head { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+    .entry-head h3 { margin-bottom: 0; }
+    section + section { margin-top: 20px; }
+    .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    button { min-height: 42px; border: 1px solid #4a5d70; border-radius: 9px; padding: 7px 14px; background: #24344b; color: inherit; font: 650 14px system-ui, sans-serif; cursor: pointer; }
+    button:hover { background: #304660; }
+    button:disabled { opacity: .55; cursor: default; }
+    .primary { background: #14624b; border-color: #68caa3; }
+    .primary:hover { background: #197d5e; }
+    .remove { min-height: 32px; padding: 4px 8px; color: #ffdadf; background: transparent; border-color: #6f4654; font-size: 12px; }
+    .remove:hover { background: #472832; }
+    footer { border-top: 1px solid #344458; margin-top: 20px; padding-top: 14px; display: flex; align-items: center; gap: 8px; }
+    footer .primary { margin-left: auto; }
+    .review-list { margin: 5px 0 0; padding-left: 20px; color: #d3e1eb; line-height: 1.65; overflow-wrap: anywhere; }
+    [hidden] { display: none !important; }
+    #error { margin-top: 12px; color: #ffc5ce; }
+    #status { margin-top: 10px; color: #a8f3ca; }
+    @media (max-width: 480px) { body { padding-top: 14px; } .row { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="/icon.png" alt="" width="50" height="50">
+      <div><h1>Create an Expenso tracker</h1><p class="muted">Set up a new workbook with empty transaction ledgers.</p></div>
+    </header>
+    <nav aria-label="Setup progress">
+      <ol><li aria-current="step">Preferences</li><li>Categories</li><li>Accounts</li><li>Review</li></ol>
+    </nav>
+    <form id="wizard" novalidate>
+      <div data-step>
+        <h2 tabindex="-1">Preferences</h2>
+        <div class="row">
+          <label>Tracking start month
+            <input type="month" id="startMonth" min="1901-01" max="9998-12" required>
+          </label>
+          <label>Tracker time zone
+            <select id="timeZone"><option value="Asia/Kolkata">India (Asia/Kolkata)</option><option value="UTC">UTC</option></select>
+          </label>
+        </div>
+        <p class="muted" style="margin-top:12px">Currency is Indian rupees (₹) with Indian digit grouping.</p>
+      </div>
+      <div data-step hidden>
+        <h2 tabindex="-1">Categories and budgets</h2>
+        <div id="categories" class="stack"></div>
+        <div class="row-actions"><button type="button" data-add="category">Add category</button><output id="budgetTotal" aria-live="polite"></output></div>
+      </div>
+      <div data-step hidden>
+        <h2 tabindex="-1">Payment accounts</h2>
+        <p class="muted" style="margin-bottom:16px">Cash is included automatically. Use display names for banks and cards.</p>
+        <section>
+          <h3>Bank Account · Debit</h3>
+          <div id="banks" class="stack"></div>
+          <div class="row-actions"><button type="button" data-add="bank">Add bank account</button></div>
+        </section>
+        <section>
+          <h3>Credit Card · Credit</h3>
+          <div id="cards" class="stack"></div>
+          <div class="row-actions"><button type="button" data-add="card">Add credit card</button></div>
+        </section>
+      </div>
+      <div data-step hidden>
+        <h2 tabindex="-1">Review your tracker</h2>
+        <div class="stack">
+          <p id="reviewPreferences" class="muted"></p>
+          <div><h3>Categories and budgets</h3><ul id="reviewCategories" class="review-list"></ul></div>
+          <div><h3>Payment accounts</h3><ul id="reviewAccounts" class="review-list"></ul></div>
+        </div>
+      </div>
+      <p id="error" role="alert" hidden></p>
+      <p id="status" role="status" hidden></p>
+      <footer><button type="button" id="back" hidden>Back</button><button type="submit" class="primary" id="next">Continue</button></footer>
+    </form>
+  </main>
+  <template id="categoryTemplate">
+    <div class="entry stack">
+      <div class="row">
+        <label>Category name<input name="name" required maxlength="77" placeholder="Housing"></label>
+        <label>Monthly budget (₹)<input name="budget" type="number" min="0" step="0.01" value="0" required></label>
+      </div>
+      <div><button type="button" class="remove">Remove category</button></div>
+    </div>
+  </template>
+  <template id="bankTemplate">
+    <div class="entry stack">
+      <label>Bank account name<input name="name" required maxlength="77" placeholder="Main Checking"></label>
+      <div><button type="button" class="remove">Remove bank account</button></div>
+    </div>
+  </template>
+  <template id="cardTemplate">
+    <div class="entry stack">
+      <div class="entry-head"><h3>Card details</h3><button type="button" class="remove">Remove card</button></div>
+      <div class="row">
+        <label>Card name<input name="name" required maxlength="77" placeholder="Rewards Card"></label>
+        <label>Credit limit (₹)<input name="limit" required type="number" min="0.01" step="0.01" placeholder="50000"></label>
+      </div>
+      <div class="row">
+        <label>Statement day<input name="statement_day" required type="number" min="1" max="31" value="15"></label>
+        <label>Due day<input name="due_day" required type="number" min="1" max="31" value="5"></label>
+      </div>
+      <label>Payment strategy
+        <select name="strategy"><option value="single_payment">Single Due-Date Payment</option><option value="two_part">Two-Part Payment</option></select>
+      </label>
+    </div>
+  </template>
+  <script>
+    const form = document.querySelector('#wizard');
+    const steps = [...form.querySelectorAll('[data-step]')];
+    const nav = [...document.querySelectorAll('nav li')];
+    const error = document.querySelector('#error');
+    const status = document.querySelector('#status');
+    const startMonth = document.querySelector('#startMonth');
+    const timeZone = document.querySelector('#timeZone');
+    const back = document.querySelector('#back');
+    const next = document.querySelector('#next');
+    const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+    const groups = { category: '#categories', bank: '#banks', card: '#cards' };
+    let active = 0;
+    let editedMonth = false;
+
+    function setStartMonth() {
+      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: timeZone.value, year: 'numeric', month: '2-digit' })
+        .formatToParts(new Date());
+      startMonth.value = parts.find(part => part.type === 'year').value + '-' + parts.find(part => part.type === 'month').value;
+    }
+
+    function rows(type) {
+      return [...document.querySelector(groups[type]).children];
+    }
+
+    function fields(row) {
+      return Object.fromEntries([...row.querySelectorAll('[name]')].map(field => [field.name,
+        field.type === 'number' ? Number(field.value) : field.value.trim()]));
+    }
+
+    function updateBudget() {
+      document.querySelector('#budgetTotal').textContent = currency.format(rows('category')
+        .reduce((sum, row) => sum + fields(row).budget, 0)) + ' per month';
+      for (const row of rows('category')) row.querySelector('.remove').disabled = rows('category').length === 1;
+    }
+
+    function addRow(type, focus = true) {
+      const row = document.querySelector('#' + type + 'Template').content.firstElementChild.cloneNode(true);
+      row.querySelector('.remove').addEventListener('click', () => {
+        row.remove();
+        updateBudget();
+        document.querySelector('[data-add="' + type + '"]').focus();
+      });
+      document.querySelector(groups[type]).appendChild(row);
+      updateBudget();
+      if (focus) row.querySelector('input').focus();
+    }
+
+    function collect() {
+      return {
+        preferences: { start_month: startMonth.value, time_zone: timeZone.value },
+        categories: rows('category').map(fields),
+        banks: rows('bank').map(row => fields(row).name),
+        cards: rows('card').map(fields)
+      };
+    }
+
+    function showItems(id, items) {
+      document.getElementById(id).replaceChildren(...items.map(value => {
+        const item = document.createElement('li');
+        item.textContent = value;
+        return item;
+      }));
+    }
+
+    function showStep(number, focus = true) {
+      active = number;
+      steps.forEach((step, index) => { step.hidden = index !== number; });
+      nav.forEach((item, index) => index === number ? item.setAttribute('aria-current', 'step') : item.removeAttribute('aria-current'));
+      back.hidden = number === 0;
+      next.textContent = number === 3 ? 'Download workbook' : 'Continue';
+      error.hidden = status.hidden = true;
+      if (number === 3) {
+        const config = collect();
+        document.querySelector('#reviewPreferences').textContent = 'Tracking starts ' + config.preferences.start_month +
+          ' · ' + config.preferences.time_zone + ' · INR';
+        showItems('reviewCategories', config.categories.map(item => item.name + ' · ' + currency.format(item.budget) + '/month'));
+        showItems('reviewAccounts', [
+          'Cash', ...config.banks.map(name => name + ' · Bank Account'),
+          ...config.cards.map(card => card.name + ' · ' + currency.format(card.limit) + ' limit · Statement ' +
+            card.statement_day + ' · Due ' + card.due_day + ' · ' +
+            (card.strategy === 'two_part' ? 'Two-Part Payment' : 'Single Due-Date Payment'))
+        ]);
+      }
+      if (focus) steps[number].querySelector('h2').focus();
+    }
+
+    function validStep() {
+      for (const field of steps[active].querySelectorAll('input, select')) {
+        if (!field.reportValidity()) return false;
+      }
+      return true;
+    }
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!validStep()) return;
+      if (active < 3) { showStep(active + 1); return; }
+      next.disabled = back.disabled = true;
+      next.textContent = 'Generating…';
+      error.hidden = status.hidden = true;
+      try {
+        const response = await fetch('/generate', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(collect())
+        });
+        if (!response.ok) {
+          const message = response.headers.get('content-type')?.includes('application/json') && await response.json();
+          throw new Error(message?.error || 'The workbook could not be generated. Check the setup terminal.');
+        }
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'Expenso_New_Tracker.xlsx';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        status.textContent = 'Workbook downloaded. Open it in Excel or follow the setup guide for Google Sheets.';
+        status.hidden = false;
+      } catch (failure) {
+        error.textContent = failure.message;
+        error.hidden = false;
+      } finally {
+        next.disabled = back.disabled = false;
+        next.textContent = 'Download workbook';
+      }
+    });
+    for (const button of document.querySelectorAll('[data-add]')) button.addEventListener('click', () => addRow(button.dataset.add));
+    document.querySelector('#categories').addEventListener('input', updateBudget);
+    startMonth.addEventListener('input', () => { editedMonth = true; });
+    timeZone.addEventListener('change', () => { if (!editedMonth) setStartMonth(); });
+    back.addEventListener('click', () => showStep(active - 1));
+    setStartMonth();
+    addRow('category', false);
+    showStep(0, false);
+  </script>
+</body>
+</html>

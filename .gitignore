@@ -1,60 +1,34 @@
-# =============================================================================
-# EXPENSO — SENSITIVE & ENVIRONMENT GITIGNORE
-# =============================================================================
-
-# Personal Configuration & Overrides
+# Local settings and private archives
 expenso_config.json
 expenso_config_personal*.json
 *config_personal*.json
 *cards_config*.json
-data/expenso_cards_config.json
-data/*config*.json
+/data/*config*.json
+/data/archive_backups/
+/data/Expenso_Drive_Vault/
 
-# Never ignore the example configuration blueprint
-!expenso_config.example.json
+# Ledgers and exports. Only the audited starter belongs in Git.
+*.[jJ][sS][oO][nN][lL]
+*.[cC][sS][vV]
+*.[tT][sS][vV]
+*.[xX][lL][sS][xX]
+*.[xX][lL][sS]
+*.[xX][lL][sS][mM]
+!/templates/Expenso_Starter.xlsx
 
-# Transaction Records, Ledgers & Personal Spreadsheets
-data/*.jsonl
-data/archive_backups/
-data/Expenso_Drive_Vault/
-*.jsonl
-*.csv
-*.tsv
-*.xlsx
-*.xls
-*.xlsm
-
-# Keep data directory tracked in repository
-!data/.gitkeep
-
-# Python Environments & Bytecode Artifacts
+# Generated files and local development environments
+/.preview/
+/outputs/
+/downloads/
 .venv/
 venv/
 env/
 ENV/
 __pycache__/
 *.py[cod]
-*$py.class
-*.pyd
-*.pyo
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
+node_modules/
 
-# Editor & OS Metadata
+# Editor and OS metadata
 .vscode/
 .idea/
 *.swp
@@ -65,7 +39,7 @@ Thumbs.db
 desktop.ini
 ehthumbs.db
 
-# Environment Variables & Logs
+# Environment variables and logs
 .env
 .env.*
 *.log
