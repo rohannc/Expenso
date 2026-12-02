@@ -78,6 +78,8 @@ The command creates `outputs/Expenso_New_Tracker.xlsx`. Use `--output` to choose
 
 The [public starter](templates/Expenso_Starter.xlsx) is the layout used for fresh workbooks. To rebuild it after a layout change, run `python scripts/build_starter.py PATH_TO_LAYOUT_SOURCE.xlsx` with a local design copy. Run the package audit and regression tests before publishing the replacement.
 
+The setup wizard carries over the starter’s fonts, colours, and chart styling. The mobile app copies the table’s row format when it appends a record. If you change the alternating row colours in the starter, update `TABLE_BODY_FILLS` in the [Apps Script](scripts/ExpensoSync.gs) to match.
+
 ```text
 python scripts/build_starter.py --check
 python -m unittest discover -s tests -p "test_tracker_setup.py"

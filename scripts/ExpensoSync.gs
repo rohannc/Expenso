@@ -4,7 +4,7 @@ const PAYMENT_STRATEGIES = {
   single_payment: "Single Due-Date Payment"
 };
 const FIRST_DATA_ROW = 6;
-const TABLE_BODY_FILLS = ["#ffffff", "#f1f6f7"];
+const TABLE_BODY_FILLS = ["#ffffff", "#f4f1fa"];
 const EXPENSE_SHEET = "All Expenses";
 const CREDIT_TRANSACTION_SHEET = "Credit Transactions";
 const EXPENSE_COLUMNS = Object.freeze({ width: 8, recordedAt: 7, id: 8 });
