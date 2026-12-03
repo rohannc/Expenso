@@ -7,7 +7,32 @@ const FIRST_DATA_ROW = 6;
 const TABLE_BODY_FILLS = ["#ffffff", "#f4f1fa"];
 const EXPENSE_SHEET = "All Expenses";
 const CREDIT_TRANSACTION_SHEET = "Credit Transactions";
-const EXPENSE_COLUMNS = Object.freeze({ width: 8, recordedAt: 7, id: 8 });
+const EXPENSE_COLUMNS = Object.freeze({ width: 9, recordedAt: 7, id: 8, spendingFor: 9 });
+const CREDIT_TRANSACTION_WIDTH = 10;
+const CARD_WIDTH = 15;
+const PERSONAL = "Personal";
+const SOMEONE_ELSE = "For Someone Else";
+const SHEET_FORMATS = {
+  date: "dd mmm yyyy",
+  timestamp: "dd mmm yyyy hh:mm:ss",
+  amount: '"₹"#,##0.00',
+  percent: "0.0%",
+  text: "@"
+};
+const CARD_TOTAL_FORMATS = {
+  2: SHEET_FORMATS.amount, 3: SHEET_FORMATS.amount, 4: SHEET_FORMATS.amount,
+  5: SHEET_FORMATS.percent, 7: SHEET_FORMATS.amount, 8: SHEET_FORMATS.amount,
+  13: SHEET_FORMATS.amount, 14: SHEET_FORMATS.amount
+};
+const LAST_VISIBLE_COLUMNS = {
+  Dashboard: 12,
+  [EXPENSE_SHEET]: 9,
+  [CREDIT_TRANSACTION_SHEET]: 9,
+  "Credit Cards": 15,
+  "Card Bill Payments": 8,
+  Trends: 15,
+  Settings: 15
+};
 const SETTINGS_FIRST_ROW = 7;
 const CREDIT_ACCOUNT_COLUMN = 4;
 const DEBIT_ACCOUNT_COLUMN = 6;
@@ -15,17 +40,34 @@ const ACCOUNT_ARCHIVE_NOTE = "Expenso: archived payment account";
 const PENDING_REPORT = "EXPENSO_SYNC_PENDING";
 const DEFAULT_EXPENSO_ICON_URL = "https://raw.githubusercontent.com/rohannc/Expenso/main/assets/expenso_app_icon.png";
 
-function onOpen() {
+function onOpen(event) {
   SpreadsheetApp.getUi().createMenu("💳 Expenso")
     .addItem("Open Mobile Web App", "showWebAppDeploymentInstructions_")
     .addItem("Refresh Card Activity", "syncTrackerNow_")
     .addToUi();
+
+  const tracker = event?.source || SpreadsheetApp.getActiveSpreadsheet();
+  for (const [name, lastVisible] of Object.entries(LAST_VISIBLE_COLUMNS)) {
+    const sheet = tracker.getSheetByName(name);
+    if (!sheet) continue;
+    const max = sheet.getMaxColumns();
+    if (name === EXPENSE_SHEET && max >= EXPENSE_COLUMNS.id) sheet.hideColumns(EXPENSE_COLUMNS.id);
+    const extra = max - lastVisible;
+    if (extra > 0) sheet.hideColumns(lastVisible + 1, extra);
+  }
 }
 
 function doGet() {
   const configured = (PropertiesService.getScriptProperties().getProperty("EXPENSO_ICON_URL") || "").trim();
   const iconUrl = /^https:\/\/[^\s"'<>]+\.png(?:[?#][^\s"'<>]*)?$/i.test(configured) ? configured : DEFAULT_EXPENSO_ICON_URL;
-  return HtmlService.createHtmlOutput(getFintechAppHtml_(iconUrl))
+  let startup;
+  try {
+    startup = { settings: getAppSettings() };
+  } catch (error) {
+    startup = { error: String(error.message || error) };
+    Logger.log("Payment options could not load: " + startup.error);
+  }
+  return HtmlService.createHtmlOutput(getFintechAppHtml_(iconUrl, startup))
     .setTitle("Expenso — The Expense Tracker")
     .addMetaTag("viewport", "width=device-width, initial-scale=1")
     .setFaviconUrl(iconUrl);
@@ -57,12 +99,16 @@ function paymentStrategy_(value) {
 }
 
 function trackerCards_(ss) {
-  return dataRows_(trackerSheet_(ss, "Credit Cards"), 12)
-    .filter(row => row[0] && row[0] !== "Portfolio total" && Number(row[1]) > 0)
-    .map(row => ({
-      name: row[0], credit_limit: Number(row[1]), current_spend: Number(row[2]) || 0,
-      statement_day: Number(row[8]), due_day: Number(row[9]), preferred_strategy: paymentStrategy_(row[11])
-    }));
+  const sheet = trackerSheet_(ss, "Credit Cards");
+  const cards = dataRows_(sheet, 2);
+  if (!cards.some(([name, limit]) => name && name !== "Portfolio total" && Number(limit) > 0)) return [];
+  // The pickers need card settings. Leave the outstanding and next-payment formulas out of this read.
+  const days = sheet.getRange(FIRST_DATA_ROW, 9, cards.length, 2).getValues();
+  const strategies = sheet.getRange(FIRST_DATA_ROW, 12, cards.length).getValues();
+  return cards.flatMap(([name, limit], index) => name && name !== "Portfolio total" && Number(limit) > 0 ? [{
+    name, credit_limit: Number(limit), statement_day: Number(days[index][0]), due_day: Number(days[index][1]),
+    preferred_strategy: paymentStrategy_(strategies[index][0])
+  }] : []);
 }
 
 function settingsTable_(sheet, column, width) {
@@ -72,16 +118,29 @@ function settingsTable_(sheet, column, width) {
   return last < SETTINGS_FIRST_ROW ? null : sheet.getRange(SETTINGS_FIRST_ROW, column, last - SETTINGS_FIRST_ROW + 1, width);
 }
 
-function accountRoster_(sheet) {
+function settingsRows_(sheet) {
+  const count = sheet.getLastRow() - SETTINGS_FIRST_ROW + 1;
+  // Report helpers sit to the right of the settings and are never needed to load the form.
+  return count > 0 ? sheet.getRange(SETTINGS_FIRST_ROW, 1, count, 10).getValues() : [];
+}
+
+function accountRoster_(sheet, rows = settingsRows_(sheet)) {
+  let count = rows.length;
+  while (count > 0 && !rows[count - 1][CREDIT_ACCOUNT_COLUMN - 1] && !rows[count - 1][DEBIT_ACCOUNT_COLUMN - 1]) count--;
+  if (!count) return [];
+  const notes = sheet.getRange(SETTINGS_FIRST_ROW, CREDIT_ACCOUNT_COLUMN, count,
+    DEBIT_ACCOUNT_COLUMN - CREDIT_ACCOUNT_COLUMN + 1).getNotes();
+  const accountRows = rows.slice(0, count);
   return [CREDIT_ACCOUNT_COLUMN, DEBIT_ACCOUNT_COLUMN].flatMap(column => {
     const credit = column === CREDIT_ACCOUNT_COLUMN;
-    const range = settingsTable_(sheet, column, credit ? 1 : 2);
-    if (!range) return [];
-    const notes = sheet.getRange(SETTINGS_FIRST_ROW, column, range.getNumRows()).getNotes();
-    return range.getValues().flatMap(([name, kind], index) => {
-      if (!name || (!credit && !["Bank Account", "Wallet"].includes(kind))) return [];
-      const note = notes[index][0];
-      return [{ name, type: credit ? "Credit" : kind, column, row: SETTINGS_FIRST_ROW + index, note,
+    return accountRows.flatMap((values, index) => {
+      const name = values[column - 1];
+      if (typeof name !== "string" || !name.trim()) return [];
+      const kind = String(values[column]).trim().toLowerCase();
+      const type = credit ? "Credit" : ["Bank Account", "Wallet"].find(value => value.toLowerCase() === kind);
+      if (!type) return [];
+      const note = notes[index][column - CREDIT_ACCOUNT_COLUMN] || "";
+      return [{ name, type, column, row: SETTINGS_FIRST_ROW + index, note,
         archived: note.split("\n").includes(ACCOUNT_ARCHIVE_NOTE) }];
     });
   });
@@ -94,16 +153,16 @@ function purchasePaymentMode_(account) {
 
 function expenseSettings_(ss) {
   const sheet = trackerSheet_(ss, "Settings");
-  const rows = settingsTable_(sheet, 9, 2)?.getValues() || [];
-  const preferences = Object.fromEntries(rows.filter(([key]) => key));
-  const locale = preferences.Locale || "en-IN";
+  const rows = settingsRows_(sheet);
+  const preferences = Object.fromEntries(rows.flatMap(row => row[8] ? [[row[8], row[9]]] : []));
+  const locale = String(preferences.Locale || "en-IN");
   return {
-    categories: (settingsTable_(sheet, 1, 1)?.getValues() || []).flat().filter(Boolean),
-    accounts: accountRoster_(sheet).filter(account => !account.archived)
+    categories: rows.map(row => row[0]).filter(category => typeof category === "string" && category.trim()),
+    accounts: accountRoster_(sheet, rows).filter(account => !account.archived)
       .map(account => ({ name: account.name, type: account.type, paymentMode: purchasePaymentMode_(account) })),
-    currencySymbol: preferences["Currency Symbol"] || "₹",
+    currencySymbol: String(preferences["Currency Symbol"] || "₹"),
     locale,
-    timeZone: preferences["Tracker Time Zone"] || (locale === "en-IN" ? "Asia/Kolkata" : ss.getSpreadsheetTimeZone())
+    timeZone: String(preferences["Tracker Time Zone"] || (locale === "en-IN" ? "Asia/Kolkata" : ss.getSpreadsheetTimeZone()))
   };
 }
 
@@ -111,7 +170,7 @@ function getAppSettings() {
   const ss = getTracker_();
   const settings = expenseSettings_(ss);
   const activeCards = new Set(settings.accounts.filter(account => account.type === "Credit").map(account => account.name));
-  return { ...settings, cards: trackerCards_(ss).filter(card => activeCards.has(card.name)) };
+  return { ...settings, cards: activeCards.size ? trackerCards_(ss).filter(card => activeCards.has(card.name)) : [] };
 }
 
 function validDate_(date) {
@@ -165,6 +224,35 @@ function shadeTableRows_(range, tableStart) {
   return range.setBackgrounds(backgrounds);
 }
 
+function setRecordNumberFormats_(body, formats) {
+  const current = body.getNumberFormats();
+  const sheet = body.getSheet();
+  const changes = [];
+  for (const [column, format] of Object.entries(formats)) {
+    const offset = Number(column) - 1;
+    let first = -1;
+    for (let row = 0; row <= current.length; row++) {
+      const formatDiffers = row < current.length && (current[row][offset] || "").replace(/\\ /g, " ") !== format;
+      if (formatDiffers && first < 0) first = row;
+      if (!formatDiffers && first >= 0) {
+        changes.push({ offset, first, count: row - first, format });
+        first = -1;
+      }
+    }
+  }
+  if (!changes.length) return;
+  try {
+    for (const { offset, first, count, format } of changes) {
+      sheet.getRange(body.getRow() + first, body.getColumn() + offset, count).setNumberFormat(format);
+    }
+    SpreadsheetApp.flush();
+  } catch (error) {
+    if (!isTypedColumnError_(error)) throw error;
+    throw new Error("Google Sheets blocked custom formatting in " + sheet.getName() + " (" + body.getA1Notation() +
+      "). Set the affected table column types to None, then retry.");
+  }
+}
+
 function queueTrackerSync_() {
   PropertiesService.getScriptProperties().setProperty(PENDING_REPORT, "true");
 }
@@ -193,10 +281,17 @@ function logExpenseFromWebApp(data) {
     const date = String(data.date || "");
     const account = settings.accounts.find(item => item.name === data.account);
     const id = String(data.id || "");
+    const spendingFor = data.spendingFor || PERSONAL;
     if (!amount || !validDate_(date) || date > isoDate_(now, settings.timeZone) || !account ||
         (data.paymentMode && data.paymentMode !== account.paymentMode) ||
         !validId_(id) || !settings.categories.includes(data.category)) {
       return { success: false, error: "Check the amount, purchase date, category, and payment account." };
+    }
+    if (spendingFor !== PERSONAL && (spendingFor !== SOMEONE_ELSE || account.type !== "Credit")) {
+      return { success: false, error: "Choose who the credit purchase was for." };
+    }
+    if (sheet.getRange(FIRST_DATA_ROW - 1, EXPENSE_COLUMNS.spendingFor).getValue() !== "Spending For") {
+      return { success: false, error: "Use the updated tracker workbook with the Spending For column." };
     }
     const last = sheet.getLastRow();
     if (last >= FIRST_DATA_ROW && sheet.getRange(FIRST_DATA_ROW, EXPENSE_COLUMNS.id, last - FIRST_DATA_ROW + 1)
@@ -205,9 +300,12 @@ function logExpenseFromWebApp(data) {
     const reportPending = properties.getProperty(PENDING_REPORT);
     const row = [asSheetDate_(date, zone), amount / 100, data.category, account.name,
       account.type === "Credit" ? "Credit Account" : "Debit Account",
-      String(data.description || "").trim(), now, id];
+      String(data.description || "").trim(), now, id, spendingFor];
+    const target = styleTableRows_(sheet, Math.max(FIRST_DATA_ROW, last + 1), 1, EXPENSE_COLUMNS.width);
+    setRecordNumberFormats_(target, { 1: SHEET_FORMATS.date, 2: SHEET_FORMATS.amount, 7: SHEET_FORMATS.timestamp });
+    setChoiceValidation_(target.getCell(1, EXPENSE_COLUMNS.spendingFor), [PERSONAL, SOMEONE_ELSE]);
     queueTrackerSync_();
-    styleTableRows_(sheet, Math.max(FIRST_DATA_ROW, last + 1), 1, EXPENSE_COLUMNS.width).setValues([row.map(sheetLiteral_)]);
+    target.setValues([row.map(sheetLiteral_)]);
     try {
       sortExpenses_(sheet);
       if (account.type === "Credit") refreshCardTransactions_(ss, expenseRows_(ss), billRows_(ss));
@@ -381,8 +479,11 @@ function logCreditCardBillPayment(data) {
     const sheet = trackerSheet_(ss, "Card Bill Payments");
     const properties = PropertiesService.getScriptProperties();
     const reportPending = properties.getProperty(PENDING_REPORT);
+    const target = styleTableRows_(sheet, Math.max(FIRST_DATA_ROW, sheet.getLastRow() + 1), 1, 10);
+    setRecordNumberFormats_(target, { 1: SHEET_FORMATS.text, 3: SHEET_FORMATS.date, 4: SHEET_FORMATS.date,
+      5: SHEET_FORMATS.amount, 8: SHEET_FORMATS.timestamp });
     queueTrackerSync_();
-    styleTableRows_(sheet, Math.max(FIRST_DATA_ROW, sheet.getLastRow() + 1), 1, 10).setValues([row.map(sheetLiteral_)]);
+    target.setValues([row.map(sheetLiteral_)]);
     SpreadsheetApp.flush();
     try {
       if (reportPending) sortExpenses_(trackerSheet_(ss, EXPENSE_SHEET));
@@ -407,17 +508,24 @@ function refreshCardTransactions_(ss, expenses, bills) {
   const rows = trackerCards_(ss).flatMap(card => cardActivity_(expenses, bills, card.name).purchases.map(charge => [
     asSheetDate_(charge.date, zone), card.name, charge.category || "", charge.description || "", charge.cents / 100,
     (charge.cents - charge.remaining) / 100, charge.remaining / 100,
-    [...charge.banks].map(([bank, cents]) => bank + " (" + (cents / 100).toFixed(2) + ")").join(" · ") || "Not Paid Yet"
+    [...charge.banks].map(([bank, cents]) => bank + " (" + (cents / 100).toFixed(2) + ")").join(" · ") || "Not Paid Yet",
+    "", charge.id || ""
   ]));
   rows.sort((a, b) => b[0] - a[0] || a[1].localeCompare(b[1]));
   const last = sheet.getLastRow();
   if (rows.length) {
-    const body = styleTableRows_(sheet, FIRST_DATA_ROW, rows.length, 8);
+    const body = styleTableRows_(sheet, FIRST_DATA_ROW, rows.length, CREDIT_TRANSACTION_WIDTH);
+    setRecordNumberFormats_(body, { 1: SHEET_FORMATS.date, 5: SHEET_FORMATS.amount,
+      6: SHEET_FORMATS.amount, 7: SHEET_FORMATS.amount });
     sheet.getRange(FIRST_DATA_ROW, 8, rows.length).setHorizontalAlignment("right");
-    body.setValues(rows.map(row => row.map(sheetLiteral_)));
+    body.setValues(rows.map((row, index) => {
+      const values = row.map(sheetLiteral_);
+      values[8] = purchaseOwnershipFormula_(FIRST_DATA_ROW + index);
+      return values;
+    }));
   }
   const end = FIRST_DATA_ROW + rows.length;
-  if (last >= end) sheet.getRange(end, 1, last - end + 1, 8).clearContent();
+  if (last >= end) sheet.getRange(end, 1, last - end + 1, CREDIT_TRANSACTION_WIDTH).clearContent();
   refreshCardBalanceFormulas_(ss);
 }
 
@@ -457,13 +565,19 @@ function syncDailyTransactionsToDriveVault_() {
   return { skipped: true };
 }
 
-function cardBalanceFormula_(row) {
-  const card = "$A" + row;
-  const bills = "'Card Bill Payments'!";
-  const expenses = "'" + EXPENSE_SHEET + "'!";
-  return '=ROUND(SUMIF(' + expenses + '$D$6:$D,' + card + ',' + expenses + '$B$6:$B)' +
-    ["Paid", "Partial"].map(status => '-SUMIFS(' + bills + '$E$6:$E,' + bills + '$B$6:$B,' + card +
-      ',' + bills + '$G$6:$G,"' + status + '")').join("") + ',2)';
+function purchaseOwnershipFormula_(row) {
+  return `=IF(AND($J${row}<>"",COUNTIFS('All Expenses'!$H:$H,$J${row},'All Expenses'!$I:$I,"${SOMEONE_ELSE}")>0),"${SOMEONE_ELSE}","${PERSONAL}")`;
+}
+
+function cardBalanceFormula_(row, someoneElse = false) {
+  const purchases = "'Credit Transactions'!";
+  const card = `"="&SUBSTITUTE(SUBSTITUTE(SUBSTITUTE($A${row},"~","~~"),"*","~*"),"?","~?")`;
+  const owner = someoneElse ? `,${purchases}$I:$I,"${SOMEONE_ELSE}"` : "";
+  return `=IF($A${row}="","",ROUND(SUMIFS(${purchases}$G:$G,${purchases}$B:$B,${card}${owner}),2))`;
+}
+
+function cardUsageBarFormula_(row) {
+  return `=IF(OR($A${row}="",$E${row}<=0),"",REPT("█",MAX(1,ROUND(MIN(1,$E${row})*16,0))))`;
 }
 
 function refreshCardBalanceFormulas_(ss) {
@@ -501,6 +615,10 @@ function isCashAccount_(name) {
   return String(name).replace(/^[^a-z]+/i, "").toLowerCase() === "cash";
 }
 
+function accountNameKey_(name) {
+  return name.replace(/^[💳🏦📱]\s*/u, "").trim().toLowerCase();
+}
+
 function saveAccountSetting(change) {
   const lock = LockService.getScriptLock();
   try {
@@ -511,6 +629,10 @@ function saveAccountSetting(change) {
     if (!input || input.length > 80 || isCashAccount_(input)) throw new Error("Enter a valid account name.");
     const roster = accountRoster_(sheet);
     const entry = roster.find(account => account.name.toLowerCase() === input.toLowerCase());
+    if (change.action === "add" && roster.some(account => account !== entry && !account.archived &&
+        accountNameKey_(account.name) === accountNameKey_(input))) {
+      throw new Error("An active account already has this name.");
+    }
     const type = change.card ? "Credit" : change.kind || "Bank Account";
     const name = entry?.name || input;
     const isCard = change.action === "archive" ? entry?.type === "Credit" : type === "Credit";
@@ -556,34 +678,62 @@ function saveAccountSetting(change) {
 
 function saveCardDetails_(ss, name, card) {
   const { credit_limit: limit, statement_day: statement, due_day: due } = card;
-  if (!paymentCents_(limit) || ![statement, due].every(day => Number.isInteger(day) && day >= 1 && day <= 31)) {
+  const limitCents = paymentCents_(limit);
+  if (!limitCents || ![statement, due].every(day => Number.isInteger(day) && day >= 1 && day <= 31)) {
     throw new Error("Enter a positive card limit and statement and due days from 1 to 31.");
   }
   const sheet = trackerSheet_(ss, "Credit Cards");
   const names = dataRows_(sheet, 1).flat();
   const total = names.indexOf("Portfolio total");
   if (total < 0) throw new Error("The Credit Cards tab is missing its Portfolio total row.");
-  let row = names.indexOf(name) + FIRST_DATA_ROW;
-  if (row < FIRST_DATA_ROW) {
-    const beforeTotal = total + FIRST_DATA_ROW;
-    const hasSpacer = total > 0 && !names[total - 1];
-    sheet.insertRowsBefore(beforeTotal, hasSpacer ? 1 : 2);
-    row = hasSpacer ? beforeTotal - 1 : beforeTotal;
-    const totalRow = row + 2;
-    for (const column of ["B", "C", "D", "G", "H"]) {
-      sheet.getRange(column + totalRow).setFormula("=SUM(" + column + "6:" + column + row + ")");
-    }
+  if (name.toLowerCase() === "portfolio total") throw new Error("Choose a different card name.");
+  const existing = names.slice(0, total).indexOf(name);
+  let row = FIRST_DATA_ROW + existing;
+  let totalRow = FIRST_DATA_ROW + total;
+  if (existing < 0) {
+    let firstEmpty = total;
+    while (firstEmpty > 0 && !names[firstEmpty - 1]) firstEmpty--;
+    row = FIRST_DATA_ROW + firstEmpty;
+    // Reuse a blank card row when available, otherwise insert before the styled spacer.
+    const inserted = Math.max(0, firstEmpty + 2 - total);
+    if (inserted) sheet.insertRowsBefore(row, inserted);
+    totalRow += inserted;
   }
-  const data = [sheetLiteral_(name), limit, cardBalanceFormula_(row), "=B" + row + "-C" + row,
+  const data = [sheetLiteral_(name), limitCents / 100, cardBalanceFormula_(row), "=B" + row + "-C" + row,
     "=IFERROR(MAX(0,C" + row + ")/B" + row + ",0)",
     '=IF(C' + row + '<=0,"No spends",IF(E' + row + '<=0.15,"Optimal (≤15%)",IF(E' + row +
       '<=0.30,"Caution (15–30%)","High risk (>30%)")))',
     "=B" + row + "*0.30", "=B" + row + "*0.15", statement, due, nextBillPaymentFormula_(row),
-    PAYMENT_STRATEGIES[paymentStrategy_(card.preferred_strategy)]];
-  styleTableRows_(sheet, row, 1, 12).setValues([data]);
-  sheet.getRange(row, 11).setNumberFormat("dd mmm yyyy");
-  sheet.getRange(row, 12).setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireValueInList(Object.values(PAYMENT_STRATEGIES), true).setAllowInvalid(false).build());
+    PAYMENT_STRATEGIES[paymentStrategy_(card.preferred_strategy)], "=ROUND(C" + row + "-N" + row + ",2)",
+    cardBalanceFormula_(row, true), cardUsageBarFormula_(row)];
+  const target = styleTableRows_(sheet, row, 1, CARD_WIDTH);
+  setRecordNumberFormats_(target, { ...CARD_TOTAL_FORMATS, 11: SHEET_FORMATS.date });
+  setChoiceValidation_(sheet.getRange(row, 12), Object.values(PAYMENT_STRATEGIES));
+  if (existing < 0) setRecordNumberFormats_(sheet.getRange(totalRow, 1, 1, CARD_WIDTH), CARD_TOTAL_FORMATS);
+  target.setValues([data]);
+
+  if (existing < 0) {
+    for (const column of ["B", "C", "D", "G", "H", "M", "N"]) {
+      sheet.getRange(column + totalRow).setFormula("=SUM(" + column + FIRST_DATA_ROW + ":" + column + row + ")");
+    }
+  }
+}
+
+function setChoiceValidation_(cell, choices) {
+  if (cell.getDataValidation()) return;
+  const rule = SpreadsheetApp.newDataValidation()
+    .requireValueInList(choices, true).setAllowInvalid(false).build();
+  try {
+    cell.setDataValidation(rule);
+    SpreadsheetApp.flush();
+  } catch (error) {
+    // A native Google Sheets table can own the dropdown at the column level.
+    if (!isTypedColumnError_(error)) throw error;
+  }
+}
+
+function isTypedColumnError_(error) {
+  return String(error).includes("This operation is not allowed on cells in typed columns");
 }
 
 function onEdit(event) {
@@ -660,8 +810,9 @@ function calendarGridHtml_(id, label) {
   </div>`;
 }
 
-function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
+function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) {
   const icon = iconUrl.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const initialSettings = JSON.stringify(startup).replace(/</g, "\\u003c");
   return `
 <!DOCTYPE html>
 <html lang="en">
@@ -1356,7 +1507,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
         <span class="text-[10px] text-slate-400 font-semibold block leading-tight">The Expense Tracker</span>
       </div>
     </div>
-    <button type="button" id="manageAccountsBtn" aria-haspopup="dialog" aria-controls="accountsDialog" onclick="openAccounts()" disabled class="min-h-11 whitespace-nowrap text-xs font-semibold px-3 py-2 rounded-xl bg-slate-800/80 text-emerald-300 border border-emerald-500/30 hover:bg-slate-700 disabled:opacity-50">
+    <button type="button" id="manageAccountsBtn" aria-haspopup="dialog" aria-controls="accountsDialog" onclick="openAccounts()" class="min-h-11 whitespace-nowrap text-xs font-semibold px-3 py-2 rounded-xl bg-slate-800/80 text-emerald-300 border border-emerald-500/30 hover:bg-slate-700">
       Add Account
     </button>
   </header>
@@ -1462,6 +1613,11 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
         </button>
       </div>
 
+      <div id="paymentOptionsStatus" class="bg-slate-800/70 rounded-xl px-3 py-2 text-center text-xs text-slate-300">
+        <p id="paymentOptionsMessage" role="status">Loading payment options…</p>
+        <button type="button" id="retryPaymentOptions" class="hidden min-h-9 px-3 font-bold text-emerald-300" onclick="loadTrackerSettings()">Retry</button>
+      </div>
+
       <!-- Credit Card Bill Settlement Card Picker (Visible when mode is cc_settle) -->
       <div id="ccSettleContainer" class="hidden space-y-2 p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/30">
         <h2 class="centered-form-copy text-xs font-bold text-slate-200">Credit card</h2>
@@ -1477,7 +1633,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
         <p id="billCycleStatus" role="status" class="centered-form-copy text-xs text-emerald-200"></p>
       </div>
 
-      <!-- Bank & Card Accounts Selection Grid (Hidden by default until Bank & Cards or Settle CC is selected) -->
+      <!-- Bank and card account selection -->
       <div id="bankAccountsContainer" class="hidden space-y-2">
         <div class="flex items-center justify-between px-1">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
@@ -1526,6 +1682,16 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
       <input type="hidden" id="selectedAccount" value="">
     </div>
 
+    <div id="spendingForCard" class="hidden glass-card rounded-2xl p-4 shadow-lg space-y-2">
+      <h2 id="spendingForHeading" class="centered-form-copy text-[11px] font-bold uppercase tracking-wider text-slate-400">Spending For</h2>
+      <div class="grid grid-cols-2 gap-2" role="group" aria-labelledby="spendingForHeading">
+        <button type="button" class="entry-mode-button" data-spending-for="${PERSONAL}" aria-pressed="true" onclick="chooseSpendingFor(this.dataset.spendingFor)">${PERSONAL}</button>
+        <button type="button" class="entry-mode-button" data-spending-for="${SOMEONE_ELSE}" aria-pressed="false" onclick="chooseSpendingFor(this.dataset.spendingFor)">${SOMEONE_ELSE}</button>
+      </div>
+      <p id="spendingForHint" class="hidden text-xs text-slate-300 text-center">Included in the card bill and excluded from personal spending.</p>
+      <input type="hidden" id="spendingFor" value="${PERSONAL}">
+    </div>
+
     <!-- 4. CATEGORIES SECTION -->
     <div id="categoryCard" class="glass-card rounded-2xl p-4 shadow-lg space-y-2 transition-all">
       <div class="category-card-header">
@@ -1565,10 +1731,26 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
 
   </form>
 
+  <script type="application/json" id="initialTrackerSettings">${initialSettings}</script>
+  <script>
+    // This guard also runs when the main script cannot initialize in the browser.
+    window.setTimeout(function() {
+      if (window.expensoPaymentBootStarted) return;
+      document.getElementById('paymentOptionsMessage').textContent = 'The payment controls could not start. Reload Expenso to try again.';
+      var retry = document.getElementById('retryPaymentOptions');
+      retry.classList.remove('hidden');
+      retry.onclick = function() { window.location.reload(); };
+    }, 8000);
+  </script>
   <script>
     const friendlyDate = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
     let trackerDateFormat;
     let customStatementDate = false;
+
+    function replaceContents(element, ...children) {
+      while (element.firstChild) element.removeChild(element.firstChild);
+      for (const child of children) element.appendChild(child);
+    }
 
     function formatIso(d) {
       const year = d.getFullYear();
@@ -1626,7 +1808,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
           };
           cells.appendChild(cell);
         }
-        days.replaceChildren(cells);
+        replaceContents(days, cells);
       }
 
       for (const button of root.querySelectorAll('[data-month-step]')) {
@@ -1741,8 +1923,9 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
       const visible = availableAccounts(mode);
       const selected = document.getElementById('selectedAccount').value;
       document.getElementById('accountCountBadge').textContent = visible.length;
-      container.replaceChildren();
+      replaceContents(container);
       if (!visible.length) {
+        if (accountLoadState !== 'ready') return;
         const message = document.createElement('p');
         message.className = 'col-span-2 text-center text-xs text-slate-400 py-2';
         message.textContent = 'No accounts available for this payment type.';
@@ -1772,6 +1955,15 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
       chooseCardStrategy('newCardStrategy', 'two_part', false);
       populateAccountChoices('newAccountTypeInput', newAccountTypes, 'credit');
       setNewAccountType('credit');
+      populateAccountManagementChoices();
+      fillEditAccountDetails();
+      resetAccountDeletion();
+      showAccountActions('Add');
+      document.getElementById('accountsDialog').showModal();
+      document.getElementById('accountAddTab').focus({ preventScroll: true });
+    }
+
+    function populateAccountManagementChoices() {
       const accounts = paymentAccounts.map(name => {
         const kind = accountTypes[name];
         return {
@@ -1781,13 +1973,10 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
           icon: kind === 'Credit' ? '💳' : kind === 'Wallet' ? '📱' : '🏦'
         };
       });
-      populateAccountChoices('editAccountSelect', accounts);
-      populateAccountChoices('deleteAccountSelect', accounts);
-      fillEditAccountDetails();
-      resetAccountDeletion();
-      showAccountActions('Add');
-      document.getElementById('accountsDialog').showModal();
-      document.getElementById('accountAddTab').focus({ preventScroll: true });
+      const emptyLabel = accountLoadState === 'loading' ? 'Loading accounts…' :
+        accountLoadState === 'failed' ? 'Accounts unavailable' : 'No accounts available';
+      populateAccountChoices('editAccountSelect', accounts, '', emptyLabel);
+      populateAccountChoices('deleteAccountSelect', accounts, '', emptyLabel);
     }
 
     function closeAccounts() {
@@ -1818,12 +2007,13 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
       tabs[index].focus();
     }
 
-    function populateAccountChoices(id, options, selected = '') {
+    function populateAccountChoices(id, options, selected = '', emptyLabel = 'No accounts available') {
       const picker = document.getElementById(id + 'Picker');
+      picker.dataset.emptyLabel = emptyLabel;
       const trigger = picker.querySelector('summary');
       trigger.setAttribute('aria-disabled', String(!options.length));
       trigger.tabIndex = options.length ? 0 : -1;
-      picker.querySelector('.account-picker-options').replaceChildren(...options.map(option => {
+      replaceContents(picker.querySelector('.account-picker-options'), ...options.map(option => {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'card-strategy-option account-picker-option';
@@ -1867,7 +2057,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
       field.value = selected?.dataset.value || '';
       for (const option of options) option.setAttribute('aria-pressed', String(option === selected));
       const text = document.getElementById(id + 'Text');
-      text.textContent = selected?.dataset.label || (options.length ? text.dataset.placeholder : 'No accounts available');
+      text.textContent = selected?.dataset.label || (options.length ? text.dataset.placeholder : picker.dataset.emptyLabel);
       picker.open = false;
       if (notify) {
         picker.querySelector('summary').focus({ preventScroll: true });
@@ -1936,7 +2126,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
       document.getElementById('newAccountNameInput').placeholder = isCard ? 'e.g. ICICI Coral' : 'e.g. ICICI Bank';
       document.getElementById('newCardStrategy').closest('.card-strategy-picker').open = false;
       const suggestions = document.getElementById('newAccountSuggestions');
-      suggestions.replaceChildren();
+      replaceContents(suggestions);
       for (const name of isCard ? CARD_SUGGESTIONS : BANK_SUGGESTIONS) {
         const button = document.createElement('button');
         button.type = 'button';
@@ -2004,6 +2194,9 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
     let accountTypes = {};
     let accountModes = {};
     let cashAccount = "";
+    let accountLoadState = 'loading';
+    let settingsLoading = false;
+    let settingsReady = false;
     let accountSavePending = false;
     let billQuote = null;
     let billQuoteVersion = 0;
@@ -2013,6 +2206,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
       cashAccount = settings.accounts.find(item => item.paymentMode === 'cash')?.name || '';
       paymentAccounts = settings.accounts.map(item => item.name).filter(name => name !== cashAccount);
       cardsMetadata = Object.fromEntries(settings.cards.map(item => [item.name, item]));
+      accountLoadState = 'ready';
     }
 
     function updateAccountSubmitButtons() {
@@ -2034,6 +2228,10 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
 
     function persistAccount(change, after) {
       if (accountSavePending) return;
+      if (typeof google === 'undefined' || !google.script?.run) {
+        showAccountDialogError('The tracker connection is unavailable. Reopen the web app and try again.');
+        return;
+      }
       showAccountDialogError('');
       setAccountSavePending(true);
       const previousCard = cardsMetadata[change.name];
@@ -2042,7 +2240,8 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
         showAccountDialogError(error?.message || String(error));
       }).withSuccessHandler(function(settings) {
         setAccountSavePending(false);
-        applyAccounts(settings);
+        if (settingsReady) applyAccounts(settings);
+        else applyTrackerSettings(settings);
         if (after) after();
         closeAccounts();
         setPaymentMode(document.getElementById('selectedPaymentMode').value || 'expense');
@@ -2065,41 +2264,97 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
       showSuccessModal({ accountUpdate: { heading, name, summary } });
     }
 
-    if (typeof google !== 'undefined' && google.script && google.script.run) {
+    function showPaymentOptionsStatus(message, canRetry = false) {
+      document.getElementById('paymentOptionsStatus').classList.toggle('hidden', !message);
+      document.getElementById('paymentOptionsMessage').textContent = message;
+      document.getElementById('retryPaymentOptions').classList.toggle('hidden', !canRetry);
+    }
+
+    function reportSettingsFailure(error) {
+      document.getElementById('submitBtn').disabled = true;
+      if (accountLoadState !== 'ready') accountLoadState = 'failed';
+      if (document.getElementById('accountsDialog').open) populateAccountManagementChoices();
+      const details = error?.message || String(error || 'Check the tracker connection.');
+      showPaymentOptionsStatus('Could not load payment options. ' + details, true);
+    }
+
+    function loadTrackerSettings() {
+      if (settingsLoading || settingsReady) return;
       const button = document.getElementById('submitBtn');
       button.disabled = true;
-      google.script.run.withFailureHandler(function(error) {
-        alert('Could not load tracker settings: ' + error);
-      }).withSuccessHandler(function(settings) {
-        applyAccounts(settings);
+      const runner = typeof google === 'undefined' ? null : google.script?.run;
+      if (!runner) {
+        reportSettingsFailure('Open Expenso from its web app link.');
+        return;
+      }
+      settingsLoading = true;
+      if (accountLoadState !== 'ready') accountLoadState = 'loading';
+      showPaymentOptionsStatus('Loading payment options…');
+      let finished = false;
+      const finish = function() {
+        if (finished) return false;
+        finished = true;
+        clearTimeout(timeout);
+        settingsLoading = false;
+        return !settingsReady;
+      };
+      const failed = error => { if (finish()) reportSettingsFailure(error); };
+      const timeout = setTimeout(() => failed('The tracker did not respond in time.'), 15000);
+      try {
+        runner.withFailureHandler(failed).withSuccessHandler(function(settings) {
+          if (!finish()) return;
+          try {
+            applyTrackerSettings(settings);
+          } catch (error) {
+            reportSettingsFailure(error);
+          }
+        }).getAppSettings();
+      } catch (error) {
+        failed(error);
+      }
+    }
+
+    function applyTrackerSettings(settings) {
+      if (!Array.isArray(settings?.accounts) || !Array.isArray(settings.cards) || !Array.isArray(settings.categories)) {
+        throw new Error('The tracker returned incomplete settings.');
+      }
+      applyAccounts(settings);
+      if (document.getElementById('accountsDialog').open) populateAccountManagementChoices();
+      try {
         trackerDateFormat = new Intl.DateTimeFormat('en-GB', {
           timeZone: settings.timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
         });
-        refreshCalendarToday();
-        document.querySelectorAll('body *').forEach(function(element) {
-          for (const node of element.childNodes) {
-            if (node.nodeType === 3 && element.tagName !== 'SCRIPT' && element.tagName !== 'STYLE') {
-              node.nodeValue = node.nodeValue.replaceAll('₹', settings.currencySymbol);
-            }
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        trackerDateFormat = null;
+      }
+      refreshCalendarToday();
+      const currency = settings.currencySymbol || '₹';
+      document.querySelectorAll('body *').forEach(function(element) {
+        for (const node of element.childNodes) {
+          if (node.nodeType === 3 && element.tagName !== 'SCRIPT' && element.tagName !== 'STYLE') {
+            node.nodeValue = node.nodeValue.split('₹').join(currency);
           }
-        });
-        window.expensoCurrency = settings.currencySymbol;
-        window.expensoLocale = settings.locale;
-        const group = document.getElementById('categoryGroup');
-        const template = group.querySelector('button');
-        group.replaceChildren();
-        settings.categories.forEach(function(category) {
-          const chip = template.cloneNode(false);
-          chip.textContent = category;
-          chip.type = 'button';
-          chip.removeAttribute('onclick');
-          chip.onclick = function() { selectCategory(chip, category); };
-          group.appendChild(chip);
-        });
-        setPaymentMode('expense');
-        button.disabled = false;
-        document.getElementById('manageAccountsBtn').disabled = false;
-      }).getAppSettings();
+        }
+      });
+      window.expensoCurrency = currency;
+      window.expensoLocale = settings.locale;
+      const group = document.getElementById('categoryGroup');
+      const template = group.querySelector('button');
+      replaceContents(group, ...settings.categories.map(function(category) {
+        const chip = template.cloneNode(false);
+        chip.textContent = category;
+        chip.type = 'button';
+        chip.removeAttribute('onclick');
+        chip.onclick = function() { selectCategory(chip, category); };
+        return chip;
+      }));
+      const selected = document.getElementById('selectedPaymentMode').value;
+      const fallback = ['debit', 'cash', 'credit'].find(mode => availableAccounts(mode).length);
+      document.getElementById('submitBtn').disabled = false;
+      setPaymentMode(selected || fallback || 'debit');
+      settingsReady = true;
+      showPaymentOptionsStatus('');
     }
 
     function fillEditAccountDetails() {
@@ -2389,6 +2644,8 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
       }
 
       updateBillMode(isBill);
+      document.getElementById('spendingForCard').classList.toggle('hidden', mode !== 'credit');
+      if (mode !== 'credit') chooseSpendingFor('${PERSONAL}');
       for (const button of document.querySelectorAll('[data-payment-mode]')) {
         button.setAttribute('aria-pressed', String(button.dataset.paymentMode === mode));
       }
@@ -2419,12 +2676,21 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
       }
     }
 
+    function chooseSpendingFor(value) {
+      document.getElementById('spendingFor').value = value;
+      document.getElementById('spendingForHint').classList.toggle('hidden', value !== '${SOMEONE_ELSE}');
+      for (const button of document.querySelectorAll('[data-spending-for]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.spendingFor === value));
+      }
+    }
+
     function renderCCSettleChips() {
       var container = document.getElementById('ccSettleChips');
       if (!container) return;
       var cards = Object.keys(cardsMetadata).filter(name => paymentAccounts.includes(name));
       if (cards.length === 0) {
-        container.innerHTML = '<div class="text-xs text-slate-400 italic py-1">No credit cards configured.</div>';
+        container.innerHTML = accountLoadState === 'ready'
+          ? '<div class="text-xs text-slate-400 italic py-1">No credit cards configured.</div>' : '';
         return;
       }
       var selected = document.getElementById('selectedSettleCC').value;
@@ -2496,6 +2762,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
     }
 
     function deselectAll() {
+      chooseSpendingFor('${PERSONAL}');
       document.getElementById('amount').value = '';
       document.getElementById('description').value = '';
       lastPurchaseAccounts.credit = '';
@@ -2585,7 +2852,8 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
         return;
       }
       const description = isBill ? '' : document.getElementById('description').value;
-      const fingerprint = JSON.stringify([amount, account, category, date, card, statementThrough, confirmedFull, description]);
+      const spendingFor = mode === 'credit' ? document.getElementById('spendingFor').value : '${PERSONAL}';
+      const fingerprint = JSON.stringify([amount, account, category, date, card, statementThrough, confirmedFull, description, spendingFor]);
       if (window.expensoPending?.fingerprint !== fingerprint) {
         window.expensoPending = { fingerprint, id: globalThis.crypto?.randomUUID?.() ||
           Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) };
@@ -2599,6 +2867,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
         account: account,
         paymentMode: mode,
         category: category,
+        spendingFor,
         description,
         date: date,
         dateFriendly: document.getElementById('activeDateDisplay').innerText
@@ -2670,7 +2939,8 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
         });
         document.getElementById('modalDate').textContent = data.dateFriendly || data.date;
         document.getElementById('receiptHeading').textContent = data.paymentStatus === 'Paid' ?
-          'Full card payment recorded' : data.paymentStatus === 'Partial' ? 'Partial card payment recorded' : 'Expense saved';
+          'Full card payment recorded' : data.paymentStatus === 'Partial' ? 'Partial card payment recorded' :
+          data.spendingFor === '${SOMEONE_ELSE}' ? 'Purchase for someone else saved' : 'Expense saved';
         document.getElementById('modalCategoryLabel').textContent = data.paymentStatus ? 'Credit card' : 'Category';
         document.getElementById('modalCategory').textContent = data.paymentStatus ? data.card : data.category;
         document.getElementById('modalAccount').textContent = data.account;
@@ -2739,6 +3009,16 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL) {
           document.getElementById('amount').focus();
         }
       }, 250);
+    }
+    window.expensoPaymentBootStarted = true;
+    document.getElementById('submitBtn').disabled = true;
+    try {
+      const startup = JSON.parse(document.getElementById('initialTrackerSettings').textContent);
+      if (startup?.settings) applyTrackerSettings(startup.settings);
+      else if (startup?.error) reportSettingsFailure(startup.error);
+      else loadTrackerSettings();
+    } catch (error) {
+      reportSettingsFailure(error);
     }
   </script>
 </body>

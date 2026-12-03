@@ -23,6 +23,7 @@ SHEETS = {
     "Card Bill Payments": 6, "Trends": 4, "Settings": 7,
 }
 STRATEGIES = {"single_payment": "Single Due-Date Payment", "two_part": "Two-Part Payment"}
+PERSONAL_SPEND_CRITERION = ',\'All Expenses\'!$I:$I,"<>For Someone Else"'
 CASH = "💵 Cash"
 MAX_CATEGORIES = 2995
 MAX_ACCOUNTS = 14995
@@ -258,7 +259,8 @@ def trend_categories(sheet, count, *, labels=()):
             month = 25 + offset
             formula = (f'IF(OR($A{number}="",$E${month}="",$K${month}="Imported summary"),"",'
                        f'IF($J${month}=0,0,SUMIFS(\'All Expenses\'!$B:$B,\'All Expenses\'!$A:$A,">="&E{month},'
-                       f'\'All Expenses\'!$A:$A,"<"&EDATE(E{month},1),\'All Expenses\'!$C:$C,"="&{category})))')
+                       f'\'All Expenses\'!$A:$A,"<"&EDATE(E{month},1),\'All Expenses\'!$C:$C,"="&{category}'
+                       f'{PERSONAL_SPEND_CRITERION})))')
             write_cell(row_cell(row, column), 0 if label else "", formula=formula)
         write_cell(row_cell(row, "N"), 0 if label else "", formula=f'IF(OR($A{number}="",$E$25=""),"",SUM(B{number}:M{number}))')
         write_cell(row_cell(row, "O"), 0 if label else "",
@@ -350,14 +352,14 @@ def populate_cards(sheet, cards):
             name, limit, statement, due, strategy = cards[number - 6]
             for col, value in zip("ABIJL", (name, limit, statement, due, strategy)):
                 write_cell(row_cell(row, col), value)
-        for col in "CDEFGHK":
+        for col in "CDEFGHKMNO":
             cell = row_cell(row, col)
             formula = re.sub(r"(\$?[A-Z]+\$?)6\b", lambda m: m[1] + str(number), cell.findtext(q("f")))
             write_cell(cell, formula=formula)
         row_data.insert(anchor + number - 6, row)
     move_row(spacer, last + 1)
     move_row(total, last + 2)
-    for col in "BCDGH":
+    for col in "BCDGHMN":
         write_cell(row_cell(total, col), 0, formula=f"SUM({col}6:{col}{last})")
     number = last + 2
     write_cell(row_cell(total, "E"), 0, formula=f"IFERROR(MAX(0,C{number})/B{number},0)")
@@ -396,7 +398,7 @@ def generate_tracker(payload, template=STARTER):
         write_cell(cell, value, formula=cell.findtext(q("f")))
     trend_categories(trends, len(categories), labels=labels)
     last_card = populate_cards(card_sheet, cards)
-    resize_table(parts, 3, f"A5:L{last_card}")
+    resize_table(parts, 3, f"A5:O{last_card}")
     resize_table(parts, 5, f"A6:B{len(categories)+6}")
     resize_table(parts, 6, f"D6:D{max(7,len(cards)+6)}")
     resize_table(parts, 7, f"F6:G{len(banks)+7}")

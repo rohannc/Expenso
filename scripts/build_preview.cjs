@@ -5,13 +5,14 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const context = vm.createContext({});
 new vm.Script(fs.readFileSync(path.join(__dirname, 'ExpensoSync.gs'), 'utf8')).runInContext(context);
-const html = vm.runInContext('getFintechAppHtml_("../assets/expenso_app_icon.png")', context);
 const config = require('./preview_settings.json');
 const purchasePaymentMode = vm.runInContext('purchasePaymentMode_', context);
 const settings = {
   ...config,
   accounts: config.accounts.map(account => ({ ...account, paymentMode: purchasePaymentMode(account) }))
 };
+const renderApp = vm.runInContext('getFintechAppHtml_', context);
+const html = renderApp('../assets/expenso_app_icon.png', { settings });
 
 function runDemo(demo) {
   const transactions = [];
@@ -19,13 +20,15 @@ function runDemo(demo) {
   const trackerDate = new Intl.DateTimeFormat('sv-SE', { timeZone: demo.timeZone });
   const calls = {
     getAppSettings() {
-      return { ...demo, cards: demo.cards.map(card => ({
-        ...card, current_spend: cardActivity_(transactions, billPayments, card.name).remaining / 100
-      })) };
+      return demo;
     },
     logExpenseFromWebApp(row) {
       if (!demo.accounts.some(account => account.name === row.account && account.paymentMode === row.paymentMode)) {
         return { success: false, error: 'Choose an account for this payment type.' };
+      }
+      if (row.spendingFor && row.spendingFor !== 'Personal' &&
+          (row.spendingFor !== 'For Someone Else' || row.paymentMode !== 'credit')) {
+        return { success: false, error: 'Choose who the credit purchase was for.' };
       }
       if (!transactions.some(item => item.id === row.id)) transactions.push(row);
       return { success: true };

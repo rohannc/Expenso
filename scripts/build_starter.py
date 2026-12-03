@@ -6,7 +6,7 @@ from pathlib import Path
 import argparse
 import re
 from xml.etree import ElementTree as ET
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from tracker_workbook import (
     CASH, SHEETS, STARTER, archive, expand_dashboard, get_cell, indexed_rows,
@@ -19,16 +19,16 @@ def line(row, columns, labels):
 
 
 LEDGER_HEADERS = {
-    "All Expenses": "Date|Amount|Category|Payment Account|Account Type|Description|Recorded At|Transaction ID",
-    "Credit Transactions": "Purchase Date|Credit Card|Category|Description|Purchase Amount|Paid Amount|Remaining|Paid Via Bank",
-    "Credit Cards": "Credit Card|Credit Limit|Outstanding|Available Limit|Utilization|CIBIL Status|30% Threshold|15% Target|Statement Day|Due Day|Next Bill Payment Date|Payment Strategy",
+    "All Expenses": "Date|Amount|Category|Payment Account|Account Type|Description|Recorded At|Transaction ID|Spending For",
+    "Credit Transactions": "Purchase Date|Credit Card|Category|Description|Purchase Amount|Paid Amount|Remaining|Paid Via Bank|Spending For|Transaction ID",
+    "Credit Cards": "Credit Card|Credit Limit|Outstanding|Available Limit|Utilization|CIBIL Status|30% Threshold|15% Target|Statement Day|Due Day|Next Bill Payment Date|Payment Strategy|Personal Outstanding|Others Outstanding|Utilization Bar",
     "Card Bill Payments": "Due Cycle|Credit Card|Statement Through|Paid On|Amount|Paid From|Status|Recorded At|Transaction ID|Covered Due Cycles",
 }
 STATIC = {
     "Dashboard": {
         "A2": "Expenso Dashboard", "A4": "Reporting Month :", "A11": "Spending By Category",
         "H11": "Expense Spending By Account", "A26": "Category Detail", "H26": "Account Activity",
-        **line(6, "ACHJ", "Spending|Monthly Budget|Budget Remaining|Card Bills Paid From Bank"),
+        **line(6, "ACHJ", "Spending|Monthly Budget|Budget Remaining|Personal Purchases"),
         **line(27, "ABCDEHIJK", "Category|Budget|Spent|Remaining|Used|Account|Spent|Share|Purchases"),
     },
     "Trends": {
@@ -57,9 +57,7 @@ for name, subtitle in {
     "Credit Cards": "Outstanding balances, credit limits and billing dates.",
     "Card Bill Payments": "Record the statement cutoff, the payment date and the bank that paid the bill.",
 }.items():
-    STATIC[name] = {"A2": name, "A3": subtitle, **line(5, "ABCDEFGHIJKL", LEDGER_HEADERS[name])}
-STATIC["Credit Cards"]["A10"] = "Portfolio total"
-
+    STATIC[name] = {"A2": name, "A3": subtitle, **line(5, "ABCDEFGHIJKLMNO", LEDGER_HEADERS[name])}
 FIXED_PARTS = {
     "[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels",
     "xl/styles.xml", "xl/theme/theme1.xml", "xl/drawings/_rels/drawing4.xml.rels",
@@ -78,7 +76,7 @@ FORMULA_STRINGS = {
     "No entries", "No expenses recorded", "No expenses recorded for ", "No spends", "Optimal (≤15%)",
     "Other Accounts (", "Other Categories (", "Paid", "Partial", "Payment Account", "Select A Reporting Month",
     "The selected month exceeds the prepared Dashboard rows. Full records are in All Expenses.",
-    "Two-Part Payment", "Unspecified", "mmm", "mmmm yyyy", "yyyy-mm",
+    "Two-Part Payment", "Unspecified", "mmm", "mmmm yyyy", "yyyy-mm", "<>For Someone Else", "For Someone Else",
     "", " ", ")", "*", ". Edit the reporting month below to switch months.", "0000",
     "<", ">", ">0", ">=", "=", "?", "~", "~*", "~?", "~~", "█", "Enter a reporting month such as ",
 }
@@ -92,7 +90,7 @@ def formula_allowed(sheet, addr):
         return (25 <= row <= 36 or 42 <= row <= 52) and col != "A"
     if sheet == "Settings":
         return col in {"R", "T", "U", "V", "W", "X", "Y", "Z"} or len(col) == 2 or addr in {"J12", "J13", "J14", "J17"}
-    return sheet == "Credit Cards" and row == 6 and col in "CDEFGHK"
+    return sheet == "Credit Cards" and row == 6 and col in "CDEFGHKMNO"
 
 
 def take_design(source, name):
@@ -106,10 +104,13 @@ def take_design(source, name):
             del sheet.attrib[attribute]
     rows = indexed_rows(sheet)
     for node in rows.values():
+        number = int(node.get("r"))
+        card_footer = name == "Credit Cards" and number > 6 and any(
+            cell.get("r") == f"B{number}" and (cell.findtext(q("f")) or "").startswith("SUM(") for cell in node)
         for cell in node:
             addr = cell.get("r")
             f = cell.find(q("f"))
-            value = STATIC[name].get(addr)
+            value = "Portfolio total" if card_footer and addr == f"A{number}" else STATIC[name].get(addr)
             if f is None or value is not None or not formula_allowed(name, addr):
                 write_cell(cell, value)
             else:
@@ -128,26 +129,24 @@ def take_design(source, name):
 
 def card_template(sheet):
     rows = indexed_rows(sheet)
-    for col in "CDEFGHK":
+    for col in "CDEFGHKMNO":
         cell = get_cell(rows, f"{col}6")
         formula = cell.findtext(q("f"))
-        if col == "C":
-            formula = (
-                'ROUND(SUMIF(\'All Expenses\'!$D:$D,$A6,\'All Expenses\'!$B:$B)'
-                '-SUMIFS(\'Card Bill Payments\'!$E:$E,\'Card Bill Payments\'!$B:$B,$A6,\'Card Bill Payments\'!$G:$G,"Paid")'
-                '-SUMIFS(\'Card Bill Payments\'!$E:$E,\'Card Bill Payments\'!$B:$B,$A6,\'Card Bill Payments\'!$G:$G,"Partial"),2)'
-            )
-        write_cell(cell, formula=f'IF($A6="","",{formula})')
+        if not formula.startswith('IF($A6="","",'):
+            write_cell(cell, formula=f'IF($A6="","",{formula})')
     region = sheet.find(q("sheetData"))
     anchor = list(region).index(rows[6]) + 1
-    spacer, total = deepcopy(rows[9]), deepcopy(rows[10])
-    for number in range(7, 11):
-        region.remove(rows[number])
+    footer = next(number for number, row in rows.items() if number > 6 and
+                  row.findtext(f'{q("c")}[@r="A{number}"]/{q("is")}/{q("t")}') == "Portfolio total")
+    spacer, total = deepcopy(rows[footer - 1]), deepcopy(rows[footer])
+    for number, row in rows.items():
+        if 7 <= number <= footer:
+            region.remove(row)
     move_row(spacer, 7)
     move_row(total, 8)
     region.insert(anchor, spacer)
     region.insert(anchor + 1, total)
-    for col in "BCDGH":
+    for col in "BCDGHMN":
         set_cell({8: total}, f"{col}8", 0, formula=f"SUM({col}6:{col}6)")
     set_cell({8: total}, "E8", 0, formula="IFERROR(MAX(0,C8)/B8,0)")
     sheet.find(f'{q("dataValidations")}/{q("dataValidation")}').set("sqref", "L6")
@@ -184,8 +183,25 @@ def strip_package(parts):
         parts[path] = chart
 
 
+def check_design_layout(source):
+    message = "Use a design copy of the current Expenso starter with its sheets and charts intact."
+    if not FIXED_PARTS.issubset(source.namelist()):
+        raise ValueError(message)
+    book = ET.fromstring(source.read("xl/workbook.xml"))
+    relationships = ET.fromstring(source.read("xl/_rels/workbook.xml.rels"))
+    targets = {link.get("Id"): link.get("Target") for link in relationships}
+    relationship_id = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+    sheets = {}
+    for tab in book.findall(f'{q("sheets")}/{q("sheet")}'):
+        target = targets.get(tab.get(relationship_id)) or ""
+        sheets[tab.get("name")] = target.lstrip("/") if target.startswith("/") else "xl/" + target
+    if sheets != {name: part(name) for name in SHEETS}:
+        raise ValueError(message)
+
+
 def build_starter(design):
     with ZipFile(design) as source:
+        check_design_layout(source)
         parts = {name: source.read(name) for name in sorted(FIXED_PARTS)}
         sheets = {name: take_design(source, name) for name in SHEETS}
     strip_package(parts)
@@ -204,7 +220,7 @@ def build_starter(design):
     expand_dashboard(dashboard, settings, [])
     trend_categories(trends, 0)
     card_template(sheets["Credit Cards"])
-    for index, ref in enumerate(("A5:H6", "A5:H6", "A5:L6", "A5:J6", "A6:B7", "D6:D7", "F6:G7", "I6:J18", "L6:O7"), 1):
+    for index, ref in enumerate(("A5:I6", "A5:J6", "A5:O6", "A5:J6", "A6:B7", "D6:D7", "F6:G7", "I6:J18", "L6:O7"), 1):
         resize_table(parts, index, ref)
     parts.update({part(name): sheet for name, sheet in sheets.items()})
     return archive(parts)
@@ -221,7 +237,7 @@ def verify_starter(path):
             sheet = ET.fromstring(workbook.read(part(name)))
             expected = dict(STATIC[name])
             if name == "Credit Cards":
-                expected["A8"] = expected.pop("A10")
+                expected["A8"] = "Portfolio total"
             elif name == "Trends":
                 expected["A54"] = expected.pop("A52")
             actual = {}
@@ -265,6 +281,8 @@ def main():
             staged.write_bytes(build_starter(args.design))
             verify_starter(staged)
             staged.replace(STARTER)
+        except (BadZipFile, ValueError, OSError, ET.ParseError) as error:
+            parser.error(str(error))
         finally:
             staged.unlink(missing_ok=True)
     else:

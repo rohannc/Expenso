@@ -41,11 +41,21 @@ class Sheet {
   }
   getLastRow() { return this.rows.findLastIndex(row => row.some(value => value !== '' && value != null)) + 1; }
   getMaxRows() { return 1000; }
+  getMaxColumns() { return this.name === 'Settings' ? 50 : 26; }
   getRowHeight(row) { return this.heights.get(row) || 24; }
   setRowHeightsForced(row, count, height) {
     for (let i = row; i < row + count; i++) this.heights.set(i, height);
   }
-  insertRowsBefore(row, count) { this.rows.splice(row - 1, 0, ...Array.from({ length: count }, () => [])); }
+  insertRowsBefore(row, count) {
+    this.rows.splice(row - 1, 0, ...Array.from({ length: count }, () => []));
+    for (const property of ['formats', 'validation', 'notes']) {
+      this[property] = new Map(Array.from(this[property], ([key, value]) => {
+        const [cellRow, column] = key.split(':').map(Number);
+        return [(cellRow >= row ? cellRow + count : cellRow) + ':' + column, value];
+      }));
+    }
+    this.heights = new Map(Array.from(this.heights, ([cellRow, height]) => [cellRow >= row ? cellRow + count : cellRow, height]));
+  }
   hideColumns(first, count = 1) { this.hidden.push([first, count]); }
   getDataRange() {
     return { getFormulas: () => this.rows.map(row => row.map(value => String(value).startsWith('=') ? value : '')) };
@@ -97,6 +107,8 @@ class Sheet {
       setBorder: () => range,
       getDataValidation: () => this.validation.get(row + ':' + col),
       getNumberFormat: () => this.formats.get(row + ':' + col)?.numberFormat || 'General',
+      getNumberFormats: () => cells().map((entries, i) => entries.map((_, j) =>
+        this.formats.get((row + i) + ':' + (col + j))?.numberFormat || 'General')),
       setValues: values => {
         this.writes.push({ row, col, width, values });
         values.forEach((entries, i) => {
@@ -112,7 +124,9 @@ class Sheet {
         for (let i = first; i <= last; i++) {
           for (let j = left; j <= right; j++) {
             const template = this.formats.get(row + ':' + (j - left + col));
-            sheet.formats.set(i + ':' + j, { ...template });
+            const copied = { ...template };
+            if (sheet.skipNumberFormatOnCopy) delete copied.numberFormat;
+            sheet.formats.set(i + ':' + j, copied);
           }
         }
       },
@@ -130,6 +144,9 @@ class Sheet {
       ['setFontFamily', 'font'], ['setFontSize', 'fontSize'], ['setFontWeight', 'fontWeight'], ['setFontColor', 'fontColor'],
       ['setHorizontalAlignment', 'alignment'], ['setNumberFormat', 'numberFormat']]) {
       range[method] = value => {
+        if (method === 'setNumberFormat' && col === this.typedNumberColumn) {
+          throw new Error('This operation is not allowed on cells in typed columns.');
+        }
         for (let i = row; i < row + count; i++) {
           for (let j = col; j < col + width; j++) {
             const key = i + ':' + j;
@@ -140,6 +157,7 @@ class Sheet {
       };
     }
     range.setDataValidation = rule => {
+      if (this.validationError && col === 12) throw new Error(this.validationError);
       this.validation.set(row + ':' + col, rule);
       return range;
     };
@@ -148,12 +166,12 @@ class Sheet {
 }
 
 const systems = {
-  'All Expenses': new Sheet('All Expenses', 5, ['Date', 'Amount', 'Category', 'Payment Account', 'Account Type', 'Description', 'Recorded At', 'Transaction ID']),
+  'All Expenses': new Sheet('All Expenses', 5, ['Date', 'Amount', 'Category', 'Payment Account', 'Account Type', 'Description', 'Recorded At', 'Transaction ID', 'Spending For']),
   'Card Bill Payments': new Sheet('Card Bill Payments', 5, ['Due Cycle', 'Credit Card', 'Statement Through', 'Paid On', 'Amount', 'Paid From', 'Status', 'Recorded At', 'Transaction ID', 'Covered Due Cycles']),
-  'Credit Cards': new Sheet('Credit Cards', 5, ['Credit Card', 'Credit Limit', 'Outstanding', 'Available Limit', 'Utilization', 'CIBIL Status', '30% Threshold', '15% Target', 'Statement Day', 'Due Day', 'Next Bill Payment Date', 'Payment Strategy'], [
+  'Credit Cards': new Sheet('Credit Cards', 5, ['Credit Card', 'Credit Limit', 'Outstanding', 'Available Limit', 'Utilization', 'CIBIL Status', '30% Threshold', '15% Target', 'Statement Day', 'Due Day', 'Next Bill Payment Date', 'Payment Strategy', 'Personal Outstanding', 'Others Outstanding', 'Utilization Bar'], [
     ['Personal Card', 5000, 0, 5000, 0, '', 1500, 750, 20, 10, '', 'Two-Part Payment'], [], ['Portfolio total', 5000]
   ]),
-  'Credit Transactions': new Sheet('Credit Transactions', 5, ['Purchase Date', 'Credit Card', 'Category', 'Description', 'Purchase Amount', 'Paid Amount', 'Remaining', 'Paid Via Bank']),
+  'Credit Transactions': new Sheet('Credit Transactions', 5, ['Purchase Date', 'Credit Card', 'Category', 'Description', 'Purchase Amount', 'Paid Amount', 'Remaining', 'Paid Via Bank', 'Spending For', 'Transaction ID']),
   Dashboard: new Sheet('Dashboard', 1, ['=SUM(ExpenseLedger[Amount])']),
   Trends: new Sheet('Trends', 1, ['=SUM(ImportedMonths[Actual Spend])']),
   Settings: new Sheet('Settings', 6, ['Category', 'Monthly Budget', '', 'Payment Account', '', 'Payment Account', 'Account Kind', '', 'Preference', 'Value'], [
@@ -200,7 +218,10 @@ const app = vm.createContext({
     Direction: { UP: 'UP' },
     BorderStyle: { SOLID: 'SOLID' },
     DataValidationCriteria: { VALUE_IN_RANGE: 'VALUE_IN_RANGE' },
-    getUi: () => ({ alert() {}, ButtonSet: { OK: 1 } }),
+    getUi: () => ({
+      alert() {}, ButtonSet: { OK: 1 },
+      createMenu: () => ({ addItem() { return this; }, addToUi() {} })
+    }),
     newDataValidation: () => ({
       requireValueInList() { this.type = 'VALUE_IN_LIST'; return this; },
       requireValueInRange(range, showDropdown) { this.type = 'VALUE_IN_RANGE'; this.criteria = [range, showDropdown]; return this; },
@@ -223,9 +244,23 @@ vm.runInContext(source, app);
 assert.doesNotMatch(source, /DriveApp|Raw_Expenses|Settings_and_Categories|Card_Bill_Payments|localStorage/);
 assert.doesNotMatch(source, /CalendarApp|EXPENSO_REMINDERS_PENDING|scheduleCreditCardReminders/);
 properties.set('EXPENSO_SHEET_ID', owner);
+app.onOpen({ source: active });
+const expectedHiddenColumns = {
+  'All Expenses': [[8, 1], [10, 17]], 'Card Bill Payments': [[9, 18]], 'Credit Cards': [[16, 11]],
+  'Credit Transactions': [[10, 17]], Dashboard: [[13, 14]], Trends: [[16, 11]], Settings: [[16, 35]]
+};
+const hiddenColumns = () => Object.fromEntries(Object.entries(systems).map(([name, sheet]) => [name, sheet.hidden]));
+assert.deepEqual(hiddenColumns(), expectedHiddenColumns);
 const defaultIcon = app.doGet().faviconUrl;
 assert.match(defaultIcon, /^https:\/\/.*\/expenso_app_icon\.png$/);
-assert.ok(app.doGet().content.includes('id="expensoBrandIcon" src="' + defaultIcon + '"'));
+const liveHtml = app.doGet().content;
+assert.ok(liveHtml.includes('id="expensoBrandIcon" src="' + defaultIcon + '"'));
+const bootPayload = content => JSON.parse(content.match(/id="initialTrackerSettings">([\s\S]*?)<\/script>/)[1]);
+assert.deepEqual(bootPayload(liveHtml).settings.accounts.map(account => account.paymentMode), ['credit', 'debit', 'debit', 'cash', 'debit']);
+assert.equal(bootPayload(liveHtml).settings.cards[0].name, 'Personal Card');
+const specialName = '</script><b>Test Account</b>';
+assert.equal(bootPayload(app.getFintechAppHtml_(defaultIcon, { settings: { accounts: [{ name: specialName }] } }))
+  .settings.accounts[0].name, specialName);
 properties.set('EXPENSO_ICON_URL', 'https://example.invalid/custom.png?size=192&v=2');
 const customIcon = app.doGet();
 assert.equal(customIcon.faviconUrl, 'https://example.invalid/custom.png?size=192&v=2');
@@ -236,6 +271,13 @@ properties.delete('EXPENSO_ICON_URL');
 assert.equal(app.getAppSettings().locale, 'en-IN');
 const modes = Object.fromEntries(app.getAppSettings().accounts.map(account => [account.name, account.paymentMode]));
 assert.deepEqual(modes, { 'Personal Card': 'credit', Checking: 'debit', Savings: 'debit', Cash: 'cash', 'Digital Wallet': 'debit' });
+const importedSettings = new Sheet('Settings', 6, ['', '', '', 'Payment Account', '', 'Payment Account', 'Account Kind'], [
+  ['', '', '', 1234, '', 'Imported Bank', ' bank account '],
+  ['', '', '', 'Imported Card', '', 'Cash', 'WALLET']
+]);
+assert.deepEqual(Array.from(app.accountRoster_(importedSettings), account => [account.name, account.type]), [
+  ['Imported Card', 'Credit'], ['Imported Bank', 'Bank Account'], ['Cash', 'Wallet']
+]);
 assert.equal(app.syncDailyTransactionsToDriveVault_().skipped, true);
 const initialDashboardWrites = dashboard.writes.length;
 const html = app.getFintechAppHtml_();
@@ -243,6 +285,10 @@ const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
 new vm.Script(script);
 assert.deepEqual([...html.matchAll(/data-payment-mode="([^"]+)"/g)].map(match => match[1]), ['cash','credit','debit']);
 assert.match(html, /id="accountsDialog"/);
+assert.match(html, /id="retryPaymentOptions"[^>]*onclick="loadTrackerSettings\(\)"/);
+assert.match(html, /data-spending-for="Personal" aria-pressed="true"/);
+assert.match(html, /data-spending-for="For Someone Else" aria-pressed="false"/);
+assert.doesNotMatch(html.match(/<button\b[^>]*\bid="manageAccountsBtn"[^>]*>/)[0], /\bdisabled\b/);
 const browser = vm.createContext({ sample: app.getAppSettings() });
 function clientFunction(name) {
   const start = script.indexOf('    function ' + name + '(');
@@ -287,11 +333,22 @@ assert.deepEqual(systems['Credit Transactions'].formats.get('8:5'), systems['Cre
 assert.equal(systems['Credit Transactions'].formats.get('7:5').background, '#f4f1fa');
 assert.equal(systems['Credit Transactions'].formats.get('8:8').alignment, 'right');
 assert.equal(systems['Credit Transactions'].getRowHeight(8), 27);
+for (const row of [6, 7, 8, 9]) {
+  assert.equal(systems['All Expenses'].getRange(`A${row}`).getNumberFormat(), 'dd mmm yyyy');
+  assert.equal(systems['All Expenses'].getRange(`B${row}`).getNumberFormat(), '"₹"#,##0.00');
+  assert.equal(systems['All Expenses'].getRange(`G${row}`).getNumberFormat(), 'dd mmm yyyy hh:mm:ss');
+}
+for (const row of [6, 7, 8]) {
+  assert.deepEqual(systems['Credit Transactions'].getRange(`E${row}:G${row}`).getNumberFormats(), [[
+    '"₹"#,##0.00', '"₹"#,##0.00', '"₹"#,##0.00'
+  ]]);
+  assert.equal(systems['Credit Transactions'].getRange(`A${row}`).getNumberFormat(), 'dd mmm yyyy');
+}
 assert.deepEqual(expenses.map(row => row[4]), ['Credit Account', 'Credit Account', 'Credit Account', 'Debit Account']);
 assert.ok(expenses[0][6] instanceof Date);
 assert.equal(expenses[0][5], 'Test purchase');
 assert.equal(systems['Credit Transactions'].rows[5][7], 'Not Paid Yet');
-assert.match(systems['Credit Cards'].getRange('C6').getFormula(), /'All Expenses'/);
+assert.match(systems['Credit Cards'].getRange('C6').getFormula(), /'Credit Transactions'!\$G:\$G/);
 assert.equal(dashboard.getRange('B12').getFormula(), '=REPT("█",4)');
 assert.equal(dashboard.getRange('I28').getFormula(), '=Settings!AH2');
 
@@ -334,6 +391,13 @@ assert.deepEqual(Array.from(payments[1].slice(0, 7), value => value instanceof D
  ['2026-12', 'Personal Card', '2026-11-20', '2026-12-01', 150, 'Savings', 'Paid']);
 assert.equal(payments[1][8], 'payment-record-0002');
 assert.equal(payments[1][9], '|2026-12|');
+for (const row of [6, 7]) {
+  const register = systems['Card Bill Payments'];
+  assert.equal(register.getRange(`A${row}`).getNumberFormat(), '@');
+  assert.deepEqual(register.getRange(`C${row}:E${row}`).getNumberFormats(), [['dd mmm yyyy', 'dd mmm yyyy', '"₹"#,##0.00']]);
+  assert.equal(register.getRange(`H${row}`).getNumberFormat(), 'dd mmm yyyy hh:mm:ss');
+  assert.ok(payments[row - 6][7] instanceof Date);
+}
 const report = systems['Credit Transactions'].rows.slice(5);
 assert.equal(report[0][6], 40);
 assert.equal(report[0][7], 'Not Paid Yet');
@@ -350,17 +414,69 @@ assert.equal(app.logCreditCardBillPayment({ ...full, date: '2026-12-02', stateme
 assert.equal(app.syncRecentChanges_().success, true);
 
 const details = { credit_limit: 10000, statement_day: 31, due_day: 5, preferred_strategy: 'single_payment' };
+assert.throws(() => app.saveAccountSetting({ action: 'add', name: '💳 checking', card: details }), /already has this name/);
+const cardsSheet = systems['Credit Cards'];
+const spacerStyle = { background: '#ffffff' };
+const totalStyle = { background: '#ddd6ea', font: 'Arial', fontWeight: 'bold', verticalAlignment: 'middle' };
+for (let column = 1; column <= 15; column++) {
+  cardsSheet.formats.set('6:' + column, { background: '#ffffff', font: 'Arial', fontSize: 10 });
+}
+const cardNumberFormats = { 2: '"₹"#,##0.00', 3: '"₹"#,##0.00', 4: '"₹"#,##0.00', 5: '0.0%',
+  7: '"₹"#,##0.00', 8: '"₹"#,##0.00', 11: 'dd mmm yyyy', 13: '"₹"#,##0.00', 14: '"₹"#,##0.00' };
+for (const [column, numberFormat] of Object.entries(cardNumberFormats)) {
+  cardsSheet.formats.get('6:' + column).numberFormat = numberFormat;
+}
+cardsSheet.formats.set('7:1', spacerStyle);
+cardsSheet.formats.set('8:1', totalStyle);
+cardsSheet.heights.set(6, 28);
+cardsSheet.heights.set(7, 20);
+cardsSheet.heights.set(8, 28);
+
 assert.ok(app.saveAccountSetting({ action: 'add', name: 'New Card', card: details }).cards.some(card => card.name === 'New Card'));
 assert.deepEqual(systems.Settings.formats.get('8:4'), { ...systems.Settings.formats.get('7:4'), background: '#f4f1fa' });
 assert.equal(systems.Settings.getRowHeight(8), 32);
-assert.equal(systems['Credit Cards'].rows[6][11], 'Single Due-Date Payment');
-assert.equal(systems['Credit Cards'].rows[6][10], app.nextBillPaymentFormula_(7));
-assert.match(systems['Credit Cards'].rows[6][10], /\$L7="Two-Part Payment".*TODAY\(\)\+5.*TODAY\(\)\+20/);
-assert.equal(systems['Credit Cards'].formats.get('7:2').background, '#f4f1fa');
-assert.equal(systems['Credit Cards'].rows[6].length, 12);
-assert.equal(systems['Credit Cards'].rows[8][1], '=SUM(B6:B7)');
-assert.ok(app.saveAccountSetting({ action: 'edit', name: 'New Card', card: { ...details, due_day: 8 } }).cards.some(card => card.due_day === 8));
+assert.equal(cardsSheet.rows[6][11], 'Single Due-Date Payment');
+assert.equal(cardsSheet.rows[6][10], app.nextBillPaymentFormula_(7));
+assert.match(cardsSheet.rows[6][10], /\$L7="Two-Part Payment".*TODAY\(\)\+5.*TODAY\(\)\+20/);
+for (let column = 1; column <= 15; column++) {
+  assert.deepEqual(cardsSheet.formats.get('7:' + column), { ...cardsSheet.formats.get('6:' + column), background: '#f4f1fa' });
+}
+assert.equal(cardsSheet.getRowHeight(7), 28);
+assert.deepEqual(cardsSheet.formats.get('8:1'), spacerStyle);
+assert.equal(cardsSheet.getRowHeight(8), 20);
+assert.deepEqual(cardsSheet.formats.get('9:1'), totalStyle);
+assert.equal(cardsSheet.getRowHeight(9), 28);
+assert.equal(cardsSheet.rows[6].length, 15);
+assert.equal(cardsSheet.rows[8][1], '=SUM(B6:B7)');
+assert.equal(cardsSheet.getRange('N9').getFormula(), '=SUM(N6:N7)');
+assert.match(cardsSheet.getRange('N7').getFormula(), /'Credit Transactions'!\$I:\$I,"For Someone Else"/);
+assert.equal(cardsSheet.getRange('L7').getDataValidation().getCriteriaType(), 'VALUE_IN_LIST');
+cardsSheet.skipNumberFormatOnCopy = true;
+assert.ok(app.saveAccountSetting({ action: 'edit', name: 'New Card', card: { ...details, credit_limit: '10000.50', due_day: 8 } })
+  .cards.some(card => card.credit_limit === 10000.5 && card.due_day === 8));
+assert.equal(cardsSheet.getRange('B7').getValue(), 10000.5);
+assert.equal(cardsSheet.getRange('B7').getNumberFormat(), '"₹"#,##0.00');
+cardsSheet.skipNumberFormatOnCopy = false;
 assert.ok(!app.saveAccountSetting({ action: 'archive', name: 'New Card' }).cards.some(card => card.name === 'New Card'));
+
+const blankCards = new Sheet('Credit Cards', 5, cardsSheet.rows[4], [['', '', '=IF(A6="","",0)'], [], ['Portfolio total', '=SUM(B6:B6)']]);
+blankCards.heights.set(6, 28);
+blankCards.heights.set(7, 20);
+const blankTracker = { getSheetByName: () => blankCards };
+app.saveCardDetails_(blankTracker, 'First Card', details);
+assert.equal(blankCards.getRange('A6').getValue(), 'First Card');
+assert.equal(blankCards.formats.get('6:1').background, '#ffffff');
+assert.equal(blankCards.getRange('A8').getValue(), 'Portfolio total');
+app.saveCardDetails_(blankTracker, 'Second Card', details);
+app.saveCardDetails_(blankTracker, 'Third Card', details);
+assert.equal(blankCards.getRange('A8').getValue(), 'Third Card');
+assert.equal(blankCards.formats.get('7:1').background, '#f4f1fa');
+assert.equal(blankCards.formats.get('8:1').background, '#ffffff');
+assert.equal(blankCards.getRowHeight(8), 28);
+assert.equal(blankCards.getRange('A9').getValue(), '');
+assert.equal(blankCards.getRowHeight(9), 20);
+assert.equal(blankCards.getRange('B10').getFormula(), '=SUM(B6:B8)');
+
 const shortMonth = app.statementQuote_([], [], { name: 'New Card', statement_day: 31, due_day: 5 }, '2026-03-05', '');
 assert.equal(shortMonth.statementThrough, '2026-03-05');
 assert.equal(shortMonth.cycle, '2026-03');
@@ -377,11 +493,72 @@ assert.equal(systems.Settings.getRange('G11').getValue(), 'Wallet');
 app.saveAccountSetting({ action: 'archive', name: 'New Bank' });
 assert.equal(systems.Settings.getRange('F11').getValue(), 'New Bank');
 assert.ok(!app.getAppSettings().accounts.some(account => account.name === 'New Bank'));
+
+// Simulate an imported native table and the card row left by a failed older deployment.
+cardsSheet.skipNumberFormatOnCopy = true;
+cardsSheet.validationError = 'This operation is not allowed on cells in typed columns.';
+cardsSheet.insertRowsBefore(8, 1);
+cardsSheet.getRange('A8:L8').setValues([['Existing Partial Card', 3000, 0, 3000, 0, 'No spends', 900, 450, 15, 5, 46372, 'Two-Part Payment']]);
+const recovered = app.saveAccountSetting({ action: 'add', name: 'Existing Partial Card', card: { ...details, credit_limit: 3000 } });
+assert.ok(recovered.cards.some(card => card.name === 'Existing Partial Card' && card.credit_limit === 3000));
+assert.equal(cardsSheet.getRange('A8').getValue(), 'Existing Partial Card');
+assert.equal(cardsSheet.getRange('A9').getValue(), '');
+assert.equal(cardsSheet.getRange('A10').getValue(), 'Portfolio total');
+
+const added = app.saveAccountSetting({ action: 'add', name: 'Native Table Card', card: details });
+assert.ok(added.cards.some(card => card.name === 'Native Table Card'));
+assert.equal(cardsSheet.getRange('A9').getValue(), 'Native Table Card');
+assert.equal(cardsSheet.getRange('L9').getValue(), 'Single Due-Date Payment');
+assert.equal(cardsSheet.getRange('B11').getFormula(), '=SUM(B6:B9)');
+for (const row of [8, 9]) {
+  for (const [column, numberFormat] of Object.entries(cardNumberFormats)) {
+    assert.equal(cardsSheet.getRange(row, Number(column)).getNumberFormat(), numberFormat);
+  }
+}
+
+cardsSheet.validationError = 'Unexpected Sheets error';
+assert.throws(() => app.saveAccountSetting({ action: 'add', name: 'Retry Card', card: details }), /Unexpected Sheets error/);
+assert.equal(cardsSheet.getRange('A10').getValue(), '');
+assert.ok(!app.getAppSettings().cards.some(card => card.name === 'Retry Card'));
+cardsSheet.validationError = null;
+assert.ok(app.saveAccountSetting({ action: 'add', name: 'Retry Card', card: details }).cards.some(card => card.name === 'Retry Card'));
+assert.equal(cardsSheet.getRange('A10').getValue(), 'Retry Card');
+
+cardsSheet.typedNumberColumn = 11;
+assert.throws(() => app.saveAccountSetting({ action: 'add', name: 'Blocked Date Card', card: details }), /blocked custom formatting in Credit Cards/);
+assert.equal(cardsSheet.getRange('A11').getValue(), '');
+assert.ok(!app.getAppSettings().cards.some(card => card.name === 'Blocked Date Card'));
+cardsSheet.typedNumberColumn = null;
+
 assert.equal(app.logExpenseFromWebApp({ ...expense('0007', '2026-12-02', 8, 'Cash'), paymentMode: 'cash' }).success, true);
 assert.equal(systems['All Expenses'].getRange('E6').getValue(), 'Debit Account');
 const logged = systems['All Expenses'].getRange('A6');
 app.onEdit({ range: logged, source: active });
 assert.equal(properties.get('EXPENSO_SYNC_PENDING'), 'true');
 assert.equal(app.syncRecentChanges_().success, true);
+
+const mixedCard = 'Native Table Card';
+const personalCharge = expense('0008', '2026-12-01', 3000, mixedCard);
+const otherCharge = { ...expense('0009', '2026-12-01', 2000, mixedCard), spendingFor: 'For Someone Else' };
+assert.equal(app.logExpenseFromWebApp({ ...otherCharge, account: 'Checking' }).success, false);
+assert.equal(app.logExpenseFromWebApp(personalCharge).success, true);
+assert.equal(app.logExpenseFromWebApp(otherCharge).success, true);
+assert.equal(app.logExpenseFromWebApp(otherCharge).success, true);
+const mixedLedger = systems['All Expenses'].rows.filter(row => row[3] === mixedCard);
+assert.deepEqual(mixedLedger.map(row => row[8]).sort(), ['For Someone Else', 'Personal']);
+assert.equal(mixedLedger.filter(row => row[8] === 'Personal').reduce((sum, row) => sum + row[1], 0), 3000);
+const mixedQuote = app.getCardSettlementQuote({ card: mixedCard, date: '2026-12-02', statementThrough: '2026-12-02' });
+assert.equal(mixedQuote.amount, 5000);
+const bill = app.logCreditCardBillPayment({ card: mixedCard, date: '2026-12-02', statementThrough: '2026-12-02',
+  account: 'Checking', amount: mixedQuote.amount, confirmedFull: true, id: 'payment-record-0005' });
+assert.equal(bill.status, 'Paid');
+const mixedReport = systems['Credit Transactions'].rows.filter(row => row[1] === mixedCard);
+assert.equal(mixedReport.length, 2);
+assert.deepEqual(mixedReport.map(row => row[6]), [0, 0]);
+assert.deepEqual(mixedReport.map(row => row[7]).sort(), ['Checking (2000.00)', 'Checking (3000.00)']);
+assert.deepEqual(mixedReport.map(row => row[9]).sort(), [personalCharge.id, otherCharge.id]);
+for (const row of mixedReport) assert.match(row[8], /COUNTIFS\('All Expenses'!\$H:\$H,\$J\d+,'All Expenses'!\$I:\$I,"For Someone Else"\)/);
+
 assert.equal(dashboard.writes.length, initialDashboardWrites + 1, 'Only the test changed the selected month. App operations never write the Dashboard.');
+assert.deepEqual(hiddenColumns(), expectedHiddenColumns, 'Web app operations do not change column visibility.');
 console.log('Current workbook logging, statement payments, payment date formulas, and account management passed.');
