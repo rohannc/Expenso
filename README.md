@@ -28,11 +28,11 @@ For the phone app, convert the workbook to Google Sheets, bind the Apps Script t
 
 ## Daily use
 
-- Use **Log expense** for Cash, Credit, or Debit purchases. Credit defaults to **Personal**. Choose **For Someone Else** when someone is covering the cost. That purchase uses the card’s limit and is included in the bill. Personal reports exclude it.
+- Use **Log** for Cash, Credit, or Debit purchases. Credit defaults to **Personal**. Choose **For Someone Else** when someone is covering the cost. That purchase uses the card’s limit and is included in the bill. Personal reports exclude it.
 - Correct **Spending For** on the purchase in **All Expenses**. The linked credit view and reports use the new classification. A reimbursement into your bank leaves the card balance outstanding until you pay the card.
-- Use **Record paid card bill** when paying a card. The app fills in the full tracked balance through the selected **Statement Through** date and records that amount. Bill payments settle the balance and stay out of monthly spending.
+- Use **Record** to log a paid card bill. The app fills in the full tracked balance through the selected **Statement Through** date and records that amount. Bill payments settle the balance and stay out of monthly spending.
 - **Available Limit** shows the credit left on each card. Its colour follows utilization. Green is up to 15% used, amber is over 15% through 30%, and red is over 30%.
-- Use **Add Account** to add a **Credit Card** or **Bank Account**, update an existing account, or remove it from future selections while retaining its history.
+- Open **Add** to add a **Credit Card** or **Bank Account**, update an existing account, or remove it from future selections while retaining its history.
 - **Next Bill Payment Date** is a planning date calculated from the card’s due day and payment strategy. Actual payments are recorded in **Card Bill Payments**.
 
 ## Repository

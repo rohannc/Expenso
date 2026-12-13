@@ -755,7 +755,7 @@ function uiIconSymbols_() {
     card: '<rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="M2.5 9.5h19M6.5 15h4"/>',
     bank: '<path d="m3 9 9-5 9 5H3Zm1 11h16M6 12v5m4-5v5m4-5v5m4-5v5"/>',
     wallet: '<path d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3m17 1H6a3 3 0 0 1-3-1v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2m0-5v-1a2 2 0 0 0-1-2"/><path d="M21 11h-5a2.5 2.5 0 0 0 0 5h5zM17 13.5h.01"/>',
-    amount: '<path d="M6 8h12m-8 0v8m0-4h4a2 2 0 0 0 0-4m-4 4 5 4"/><circle cx="12" cy="12" r="9"/>',
+    'rupee-receipt': '<path d="M6.5 3h11A1.5 1.5 0 0 1 19 4.5V21l-3.5-2-3.5 2-3.5-2L5 21V4.5A1.5 1.5 0 0 1 6.5 3Z"/><path d="M9 8h6m-6 3h6m-6-3h2a2.5 2.5 0 0 1 0 5H9l4 3"/>',
     calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 10h18m-13 5h2m4 0h2"/>',
     receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6m-6 4h3"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
@@ -861,7 +861,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
   <link rel="icon" type="image/png" href="${icon}">
   <link rel="apple-touch-icon" href="${icon}">
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@800&display=swap" rel="stylesheet">
   <style>
     * { font-family: 'DM Sans', -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
     body { background-color: #090d16; color: #f8fafc; }
@@ -1159,6 +1159,63 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       line-height: 1.3;
       text-wrap: balance;
     }
+    .primary-control-label {
+      font-family: Manrope, 'DM Sans', system-ui, sans-serif;
+      font-size: 1rem;
+      font-weight: 800;
+      line-height: 1.2;
+      letter-spacing: -0.015em;
+    }
+    .entry-mode-switch .entry-mode-button { min-height: 52px; }
+    .manage-accounts-button {
+      display: inline-flex;
+      min-height: 44px;
+      flex: none;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 13px;
+      border: 1px solid #3f7869;
+      border-radius: 12px;
+      background: #203632;
+      color: #b8f1db;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .manage-accounts-button:hover { background: #2a4840; border-color: #76bca5; }
+    .amount-card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      margin-bottom: 8px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #45365e;
+    }
+    .amount-heading-group { display: flex; min-width: 0; align-items: center; gap: 10px; text-align: left; }
+    .amount-heading-icon {
+      display: grid;
+      flex: 0 0 38px;
+      height: 38px;
+      box-sizing: border-box;
+      place-items: center;
+      border: 1px solid #8d5169;
+      border-radius: 12px;
+      background: linear-gradient(145deg, #623049, #3a243c);
+      color: #ffbeda;
+      box-shadow: 0 3px 9px #21132699;
+    }
+    .amount-heading-icon .ui-icon { width: 22px; height: 22px; }
+    .amount-heading-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #d1c2e5;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+    }
+    .amount-heading-badges { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
     .entry-mode-button[aria-pressed="false"]:hover { background: #30243f; }
     .entry-mode-button[aria-pressed="true"] {
       color: #f0fdf8;
@@ -1546,7 +1603,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       </div>
       <footer class="account-form-footer">
         <p class="account-form-error" role="alert" hidden></p>
-        <button type="submit" id="addAccountSubmit" class="account-submit">Add Account</button>
+        <button type="submit" id="addAccountSubmit" class="account-submit" aria-label="Add payment account"><span class="primary-control-label">Add</span></button>
       </footer>
     </form>
 
@@ -1583,8 +1640,8 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         <span class="text-[10px] text-slate-400 font-semibold block leading-tight">The Expense Tracker</span>
       </div>
     </div>
-    <button type="button" id="manageAccountsBtn" aria-haspopup="dialog" aria-controls="accountsDialog" onclick="openAccounts()" class="min-h-11 inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold px-3 py-2 rounded-xl bg-slate-800/80 text-emerald-300 border border-emerald-500/30 hover:bg-slate-700">
-      ${uiIcon_("plus", "ui-icon-sm")}<span>Add Account</span>
+    <button type="button" id="manageAccountsBtn" aria-label="Add or manage payment accounts" aria-haspopup="dialog" aria-controls="accountsDialog" onclick="openAccounts()" class="manage-accounts-button">
+      ${uiIcon_("plus")}<span class="primary-control-label">Add</span>
     </button>
   </header>
 
@@ -1592,29 +1649,25 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
 
     <!-- 1. HERO AMOUNT CARD (PURE EXPENSE) -->
     <div class="entry-mode-switch" role="group" aria-label="What to record">
-      <button type="button" id="expenseModeBtn" class="entry-mode-button" aria-pressed="true" onclick="setPaymentMode('expense')">
-        <span class="entry-mode-indicator" aria-hidden="true"></span><span>Log expense</span>
+      <button type="button" id="expenseModeBtn" class="entry-mode-button" aria-label="Log an expense" aria-pressed="true" onclick="setPaymentMode('expense')">
+        <span class="entry-mode-indicator" aria-hidden="true"></span><span class="primary-control-label">Log</span>
       </button>
-      <button type="button" id="modeCCSettleBtn" class="entry-mode-button" aria-pressed="false" onclick="setPaymentMode('cc_settle')">
-        <span class="entry-mode-indicator" aria-hidden="true"></span><span>Record paid card bill</span>
+      <button type="button" id="modeCCSettleBtn" class="entry-mode-button" aria-label="Record a paid card bill" aria-pressed="false" onclick="setPaymentMode('cc_settle')">
+        <span class="entry-mode-indicator" aria-hidden="true"></span><span class="primary-control-label">Record</span>
       </button>
     </div>
     <div id="amountCard" class="glass-card rounded-2xl p-4 text-center shadow-xl transition-all">
       
       <!-- High-End Expense Amount Header -->
-      <div class="flex items-center justify-between pb-3 mb-2 border-b border-slate-800">
-        <div class="flex items-center gap-2.5 text-left">
-          <div class="w-8 h-8 rounded-xl bg-rose-500/20 border border-rose-500/30 flex items-center justify-center text-rose-400 font-bold text-sm shadow-sm shadow-rose-500/20">
-            ${uiIcon_("amount", "ui-icon-lg")}
-          </div>
-          <div>
-            <div class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 flex items-center gap-1.5">
-              <span id="amountHeading">EXPENSE AMOUNT</span>
-              <span class="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse"></span>
-            </div>
+      <div class="amount-card-header">
+        <div class="amount-heading-group">
+          <span class="amount-heading-icon">${uiIcon_("rupee-receipt")}</span>
+          <div class="amount-heading-label">
+            <span id="amountHeading">EXPENSE AMOUNT</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" aria-hidden="true"></span>
           </div>
         </div>
-        <div class="flex items-center gap-1.5">
+        <div class="amount-heading-badges">
           <span id="amountCardBadge" class="hidden text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-rose-500/25 text-rose-300 border border-rose-500/40 animate-pulse">Enter Amount</span>
           <div class="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-rose-500/10 text-rose-400 border border-rose-500/20">
             AMOUNT ₹
