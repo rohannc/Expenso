@@ -745,11 +745,49 @@ function onEdit(event) {
   }
 }
 
+function uiIcon_(name, size = "") {
+  return `<svg class="ui-icon ${size}" aria-hidden="true" focusable="false"><use href="#expenso-icon-${name}"></use></svg>`;
+}
+
+function uiIconSymbols_() {
+  const icons = {
+    cash: '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+    card: '<rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="M2.5 9.5h19M6.5 15h4"/>',
+    bank: '<path d="m3 9 9-5 9 5H3Zm1 11h16M6 12v5m4-5v5m4-5v5m4-5v5"/>',
+    wallet: '<path d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3m17 1H6a3 3 0 0 1-3-1v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2m0-5v-1a2 2 0 0 0-1-2"/><path d="M21 11h-5a2.5 2.5 0 0 0 0 5h5zM17 13.5h.01"/>',
+    amount: '<path d="M6 8h12m-8 0v8m0-4h4a2 2 0 0 0 0-4m-4 4 5 4"/><circle cx="12" cy="12" r="9"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 10h18m-13 5h2m4 0h2"/>',
+    receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6m-6 4h3"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    check: '<path d="m5 12 4 4L19 6"/>',
+    warning: '<path d="M10.3 4.7a2 2 0 0 1 3.4 0l7.3 12.4a2 2 0 0 1-1.7 3H4.7a2 2 0 0 1-1.7-3l7.3-12.4ZM12 9v4m0 3.3h.01"/>',
+    loader: '<path d="M21 12a9 9 0 1 1-9-9"/>',
+    chevron: '<path d="m6 9 6 6 6-6"/>',
+    home: '<path d="m3 10 9-7 9 7m-2-1v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9m5 12v-6h4v6"/>',
+    users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-15a3 3 0 0 1 0 6m1 3a4 4 0 0 1 3 4v2"/>',
+    bolt: '<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>',
+    plane: '<path d="M12 3v18m-3 0 3-2 3 2M4 13l8-5 8 5m-16 0v2l8-3 8 3v-2"/>',
+    dining: '<path d="M5 3v5a3 3 0 0 0 6 0V3M8 3v18m11 0V3c-2 0-4 4-4 7v3h4"/>',
+    shopping: '<path d="M5 8h14l1 12H4L5 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/>',
+    chart: '<path d="M4 4v16h16M8 15l4-4 3 2 5-6m-4 0h4v4"/>',
+    box: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M4 7.5l8 4.5v9m-4-15.8 8 4.5"/>',
+    cart: '<path d="M3 4h2l2.4 10h10.8l2-7H6m2 10h11"/><circle cx="9" cy="20" r="1"/><circle cx="17" cy="20" r="1"/>',
+    car: '<path d="m4 11 2-5h12l2 5m-16 0h16a1 1 0 0 1 1 1v5H3v-5a1 1 0 0 1 1-1Zm1 6v2m14-2v2M7 14h.01M17 14h.01"/>',
+    tag: '<path d="M3 4h7l10 10a2 2 0 0 1 0 2.8l-3.2 3.2a2 2 0 0 1-2.8 0L3 9V4Z"/><path d="M7 7h.01"/>',
+    edit: '<path d="M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 5 3 3M8 16l1-4 8-8a2 2 0 0 1 3 3l-8 8-4 1Z"/>',
+    trash: '<path d="M4 7h16m-14 0 1 14h10l1-14m-9 0V4h6v3m-5 4v6m4-6v6"/>'
+  };
+  const symbols = Object.entries(icons).map(([name, shape]) =>
+    `<symbol id="expenso-icon-${name}" viewBox="0 0 24 24">${shape}</symbol>`).join("");
+  return `<svg class="ui-icon-symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0"><defs>${symbols}</defs></svg>`;
+}
+
 function cardStrategyPicker_(id) {
   const choices = Object.entries(PAYMENT_STRATEGIES).map(([value, label]) => `
     <button type="button" class="card-strategy-option" data-strategy="${value}"
       aria-pressed="${value === 'two_part'}" onclick="chooseCardStrategy('${id}', this.dataset.strategy)">
-      <span>${label}</span><span aria-hidden="true" class="card-strategy-check">✓</span>
+      <span>${label}</span><span class="card-strategy-check">${uiIcon_("check", "ui-icon-sm")}</span>
     </button>`).join("");
   return `
     <span id="${id}Label" class="account-field-label">Payment Strategy</span>
@@ -830,6 +868,23 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
     .glass-card { background: rgba(18, 24, 38, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.08); }
     .chip-btn { transition: all 0.15s ease; border: 1px solid rgba(255, 255, 255, 0.1); background: #131c2e; }
     .chip-btn:active { transform: scale(0.96); }
+    .ui-icon-symbols { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+    .ui-icon {
+      display: inline-block; width: 1rem; height: 1rem; flex: none; vertical-align: middle;
+      fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
+    }
+    .ui-icon-sm { width: 0.8rem; height: 0.8rem; }
+    .ui-icon-lg { width: 1.25rem; height: 1.25rem; }
+    .category-chip {
+      display: flex; min-height: 40px; min-width: 0; align-items: center; gap: 8px; text-align: left;
+    }
+    .category-chip .ui-icon, .account-chip .ui-icon, .account-option-icon { color: #b9a7f4; }
+    .chip-selected .ui-icon, .account-selected .ui-icon, .account-picker-option[aria-pressed="true"] .account-option-icon {
+      color: inherit;
+    }
+    .submit-busy .ui-icon { animation: ui-icon-spin 0.85s linear infinite; }
+    @keyframes ui-icon-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .submit-busy .ui-icon { animation: none; } }
     .chip-selected { background: #059669 !important; border-color: #10b981 !important; color: #ffffff !important; box-shadow: 0 0 15px rgba(16, 185, 129, 0.4); }
     .account-selected { background: #2563eb !important; border-color: #3b82f6 !important; color: #ffffff !important; box-shadow: 0 0 15px rgba(59, 130, 246, 0.4); }
     ::-webkit-scrollbar { width: 5px; height: 5px; }
@@ -1218,7 +1273,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
     .account-picker-option { box-sizing: border-box; width: 100%; padding: 8px 10px; overflow-wrap: anywhere; }
     .account-picker-option:focus-visible { outline-offset: -2px; }
     .account-option-main { display: flex; min-width: 0; align-items: center; gap: 9px; }
-    .account-option-icon { flex-shrink: 0; font-size: 15px; }
+    .account-option-icon { display: flex; flex: none; }
     .account-option-copy { display: grid; min-width: 0; gap: 2px; }
     .account-option-caption { color: #cabbe3; font-size: 11px; font-weight: 550; }
     .account-picker-option[aria-pressed="true"] .account-option-caption { color: #bcefd8; }
@@ -1274,6 +1329,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
   </style>
 </head>
 <body class="min-h-screen flex flex-col items-center p-4 pb-12 max-w-md mx-auto relative">
+  ${uiIconSymbols_()}
 
   <!-- Floating FinTech Dynamic Island Alert HUD -->
   <div id="alertHud" class="hud-hidden fixed top-3 left-3 right-3 max-w-md mx-auto z-50">
@@ -1283,7 +1339,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
 
       <!-- Icon Pill -->
       <div id="alertHudIconWrap" class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-base shadow-inner bg-rose-500/20 border border-rose-500/40 text-rose-300 mt-0.5">
-        <span id="alertHudIcon">⚠️</span>
+        <span id="alertHudIcon">${uiIcon_("warning", "ui-icon-lg")}</span>
       </div>
 
       <!-- Content -->
@@ -1298,8 +1354,8 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       </div>
 
       <!-- Close Button -->
-      <button type="button" onclick="event.stopPropagation(); hideAlertHud();" class="absolute top-2.5 right-2.5 w-6 h-6 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center text-xs transition-all active:scale-90">
-        ✕
+      <button type="button" aria-label="Dismiss alert" onclick="event.stopPropagation(); hideAlertHud();" class="absolute top-2.5 right-2.5 w-6 h-6 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center text-xs transition-all active:scale-90">
+        ${uiIcon_("close", "ui-icon-sm")}
       </button>
 
       <!-- Auto-dismiss Progress Countdown Line -->
@@ -1318,8 +1374,8 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       <div class="absolute -bottom-16 -right-16 w-36 h-36 rounded-full bg-teal-500/20 blur-3xl pointer-events-none"></div>
 
       <!-- Quick Close Button -->
-      <button type="button" onclick="closeSuccessModal()" class="absolute top-4 right-4 w-7 h-7 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center text-xs transition-all active:scale-90">
-        ✕
+      <button type="button" aria-label="Close receipt" onclick="closeSuccessModal()" class="absolute top-4 right-4 w-7 h-7 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center text-xs transition-all active:scale-90">
+        ${uiIcon_("close", "ui-icon-sm")}
       </button>
 
       <!-- Animated Success Checkmark Ring with Glow -->
@@ -1429,12 +1485,12 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
   <dialog id="accountsDialog" class="account-dialog" aria-labelledby="accountsTitle">
     <header class="account-dialog-header">
       <h2 id="accountsTitle" class="account-dialog-title">Payment accounts</h2>
-      <button type="button" class="account-dialog-close" aria-label="Close payment accounts" onclick="closeAccounts()">✕</button>
+      <button type="button" class="account-dialog-close" aria-label="Close payment accounts" onclick="closeAccounts()">${uiIcon_("close")}</button>
     </header>
     <div class="account-tabs" role="tablist" aria-label="Account actions" onkeydown="navigateAccountTabs(event)">
-      <button type="button" role="tab" id="accountEditTab" class="entry-mode-button account-tab" aria-selected="false" aria-controls="accountEditPanel" tabindex="-1" onclick="showAccountActions('Edit')">Update</button>
-      <button type="button" role="tab" id="accountAddTab" class="entry-mode-button account-tab" aria-selected="true" aria-controls="accountAddPanel" onclick="showAccountActions('Add')" autofocus>Add</button>
-      <button type="button" role="tab" id="accountDeleteTab" class="entry-mode-button account-tab" aria-selected="false" aria-controls="accountDeletePanel" tabindex="-1" onclick="showAccountActions('Delete')">Delete</button>
+      <button type="button" role="tab" id="accountEditTab" class="entry-mode-button account-tab" aria-selected="false" aria-controls="accountEditPanel" tabindex="-1" onclick="showAccountActions('Edit')">${uiIcon_("edit", "ui-icon-sm")}<span>Update</span></button>
+      <button type="button" role="tab" id="accountAddTab" class="entry-mode-button account-tab" aria-selected="true" aria-controls="accountAddPanel" onclick="showAccountActions('Add')" autofocus>${uiIcon_("plus", "ui-icon-sm")}<span>Add</span></button>
+      <button type="button" role="tab" id="accountDeleteTab" class="entry-mode-button account-tab" aria-selected="false" aria-controls="accountDeletePanel" tabindex="-1" onclick="showAccountActions('Delete')">${uiIcon_("trash", "ui-icon-sm")}<span>Delete</span></button>
     </div>
 
     <form id="accountEditPanel" class="account-form" role="tabpanel" aria-labelledby="accountEditTab" hidden onsubmit="event.preventDefault(); saveEditedCardDetails()">
@@ -1507,8 +1563,8 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         <span class="text-[10px] text-slate-400 font-semibold block leading-tight">The Expense Tracker</span>
       </div>
     </div>
-    <button type="button" id="manageAccountsBtn" aria-haspopup="dialog" aria-controls="accountsDialog" onclick="openAccounts()" class="min-h-11 whitespace-nowrap text-xs font-semibold px-3 py-2 rounded-xl bg-slate-800/80 text-emerald-300 border border-emerald-500/30 hover:bg-slate-700">
-      Add Account
+    <button type="button" id="manageAccountsBtn" aria-haspopup="dialog" aria-controls="accountsDialog" onclick="openAccounts()" class="min-h-11 inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold px-3 py-2 rounded-xl bg-slate-800/80 text-emerald-300 border border-emerald-500/30 hover:bg-slate-700">
+      ${uiIcon_("plus", "ui-icon-sm")}<span>Add Account</span>
     </button>
   </header>
 
@@ -1529,7 +1585,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       <div class="flex items-center justify-between pb-3 mb-2 border-b border-slate-800">
         <div class="flex items-center gap-2.5 text-left">
           <div class="w-8 h-8 rounded-xl bg-rose-500/20 border border-rose-500/30 flex items-center justify-center text-rose-400 font-bold text-sm shadow-sm shadow-rose-500/20">
-            💸
+            ${uiIcon_("amount", "ui-icon-lg")}
           </div>
           <div>
             <div class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 flex items-center gap-1.5">
@@ -1539,7 +1595,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
           </div>
         </div>
         <div class="flex items-center gap-1.5">
-          <span id="amountCardBadge" class="hidden text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-rose-500/25 text-rose-300 border border-rose-500/40 animate-pulse">⚠️ Enter Amount</span>
+          <span id="amountCardBadge" class="hidden text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-rose-500/25 text-rose-300 border border-rose-500/40 animate-pulse">Enter Amount</span>
           <div class="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-rose-500/10 text-rose-400 border border-rose-500/20">
             AMOUNT ₹
           </div>
@@ -1561,7 +1617,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         <button type="button" onclick="addAmount(500)" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 active:scale-95 transition-all border border-slate-700/60">+₹500</button>
         <button type="button" onclick="addAmount(1000)" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 active:scale-95 transition-all border border-slate-700/60">+₹1,000</button>
         <button type="button" onclick="addAmount(2000)" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 active:scale-95 transition-all border border-slate-700/60">+₹2,000</button>
-        <button type="button" onclick="clearAmount()" class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 active:scale-95 transition-all border border-rose-500/20">✕</button>
+        <button type="button" aria-label="Clear amount" onclick="clearAmount()" class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 active:scale-95 transition-all border border-rose-500/20">${uiIcon_("close", "ui-icon-sm")}</button>
       </div>
     </div>
 
@@ -1572,7 +1628,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       <div class="flex items-center justify-between pb-3 border-b border-slate-800">
         <div class="flex items-center gap-2.5">
           <div class="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-bold text-sm shadow-sm shadow-emerald-500/20">
-            📅
+            ${uiIcon_("calendar", "ui-icon-lg")}
           </div>
           <div>
             <div class="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 flex items-center gap-1.5">
@@ -1591,7 +1647,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         <summary class="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold text-slate-200">
           <span>Statement through</span>
           <span class="flex items-center gap-2 font-bold text-white">
-            <span id="statementDateDisplay"></span><span aria-hidden="true">▾</span>
+            <span id="statementDateDisplay"></span>${uiIcon_("chevron", "ui-icon-sm")}
           </span>
         </summary>
         ${calendarGridHtml_("statementCalendar", "Statement through calendar")}
@@ -1606,10 +1662,10 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       </div>
 
       <div id="purchasePaymentModes" role="group" aria-label="Payment type" class="grid grid-cols-3 gap-2 p-1 bg-[#101726] rounded-xl border border-slate-700/60">
-        <button type="button" data-payment-mode="cash" aria-pressed="false" onclick="setPaymentMode('cash')" class="entry-mode-button"><span>💵</span><span>Cash</span></button>
-        <button type="button" data-payment-mode="credit" aria-pressed="false" onclick="setPaymentMode('credit')" class="entry-mode-button"><span>💳</span><span>Credit</span></button>
+        <button type="button" data-payment-mode="cash" aria-pressed="false" onclick="setPaymentMode('cash')" class="entry-mode-button">${uiIcon_("cash")}<span>Cash</span></button>
+        <button type="button" data-payment-mode="credit" aria-pressed="false" onclick="setPaymentMode('credit')" class="entry-mode-button">${uiIcon_("card")}<span>Credit</span></button>
         <button type="button" data-payment-mode="debit" aria-pressed="true" onclick="setPaymentMode('debit')" class="entry-mode-button">
-          <span>🏦</span><span>Debit</span>
+          ${uiIcon_("bank")}<span>Debit</span>
         </button>
       </div>
 
@@ -1651,7 +1707,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         <div id="selectedCardInfoBadge" class="hidden p-3 rounded-2xl bg-gradient-to-r from-blue-950/70 to-indigo-950/50 border border-blue-500/30 text-left space-y-1.5 transition-all">
           <div class="flex items-center justify-between">
             <span class="text-[11px] font-black text-blue-300 flex items-center gap-1.5 truncate">
-              <span>💳</span><span id="cardBadgeName" class="truncate">-</span>
+              ${uiIcon_("card", "ui-icon-sm")}<span id="cardBadgeName" class="truncate">-</span>
             </span>
             <span id="cardBadgeLimit" class="text-[10px] font-bold text-white px-2 py-0.5 rounded-md bg-blue-500/20 border border-blue-400/30 shrink-0">Limit: ₹50,000</span>
           </div>
@@ -1666,7 +1722,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
             </div>
           </div>
           <div class="text-[9.5px] text-slate-300 pt-0.5 flex items-center justify-between">
-            <span>📅 Bill: <b id="cardBadgeStmtDay" class="text-white">15th</b> • Due: <b id="cardBadgeDueDay" class="text-white">5th</b></span>
+            <span>${uiIcon_("calendar", "ui-icon-sm")} Bill: <b id="cardBadgeStmtDay" class="text-white">15th</b> • Due: <b id="cardBadgeDueDay" class="text-white">5th</b></span>
             <span id="cardBadgeStrategy" class="text-emerald-400 font-bold"></span>
           </div>
         </div>
@@ -1674,7 +1730,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
 
       <!-- Cash Confirmation Card (Visible when mode is Cash) -->
       <div id="cashConfirmedBadge" class="hidden p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center justify-center gap-2 text-center">
-        <span class="text-base" aria-hidden="true">💵</span>
+        ${uiIcon_("cash")}
         <span id="cashAccountText">Cash</span>
       </div>
 
@@ -1698,18 +1754,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         <h2 class="centered-form-copy text-[11px] font-bold uppercase tracking-wider text-slate-400">Spending Category</h2>
         <span id="categoryCardBadge" class="text-[10px] font-bold text-rose-400/90 tracking-wide transition-all">*Required</span>
       </div>
-      <div class="grid grid-cols-2 gap-2" id="categoryGroup">
-        <button type="button" onclick="selectCategory(this, '🏠 Housing And Rent')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">🏠 Housing And Rent</button>
-        <button type="button" onclick="selectCategory(this, '👨‍👩‍👧 Family and Home')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">👨‍👩‍👧 Family and Home</button>
-        <button type="button" onclick="selectCategory(this, '💡 Bills And Utilities')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">💡 Bills And Utilities</button>
-        <button type="button" onclick="selectCategory(this, '✈️ Flight And Commute')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">✈️ Flight And Commute</button>
-        <button type="button" onclick="selectCategory(this, '🍱 Food In Office')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">🍱 Food In Office</button>
-        <button type="button" onclick="selectCategory(this, '🏡 Spends While In Home')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">🏡 Spends In Home</button>
-        <button type="button" onclick="selectCategory(this, '🍕 Food In BLR ( Outside )')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">🍕 Food In BLR</button>
-        <button type="button" onclick="selectCategory(this, '🛍️ Shopping And Apparel In BLR')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">🛍️ Shopping In BLR</button>
-        <button type="button" onclick="selectCategory(this, '📈 SIP And Investments')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">📈 SIP & Invest</button>
-        <button type="button" onclick="selectCategory(this, '📦 Others')" class="chip-btn py-2 px-2.5 rounded-xl text-xs font-medium text-center truncate text-slate-300">📦 Others</button>
-      </div>
+      <div class="grid grid-cols-2 gap-2" id="categoryGroup"></div>
       <input type="hidden" id="selectedCategory" value="">
 
     </div>
@@ -1726,7 +1771,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
     <!-- 6. SUBMIT BUTTON -->
     <button type="submit" id="submitBtn"
             class="w-full py-3.5 mt-1 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 font-extrabold text-sm text-white tracking-wide shadow-lg shadow-emerald-600/30 active:scale-[0.98] transition-all flex items-center justify-center gap-2">
-      <span>⚡ Log Expense</span>
+      ${uiIcon_("receipt")}<span id="submitLabel">Log expense</span>
     </button>
 
   </form>
@@ -1893,12 +1938,12 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
     var paymentAccounts = [];
     var cardsMetadata = {};
     const newAccountTypes = [
-      { value: 'credit', label: 'Credit Card', caption: 'Credit', icon: '💳' },
-      { value: 'debit', label: 'Bank Account', caption: 'Debit', icon: '🏦' }
+      { value: 'credit', label: 'Credit Card', caption: 'Credit', icon: 'card' },
+      { value: 'debit', label: 'Bank Account', caption: 'Debit', icon: 'bank' }
     ];
     const debitAccountKinds = [
-      { value: 'Bank Account', label: 'Bank Account', icon: '🏦' },
-      { value: 'Wallet', label: 'Wallet', icon: '📱' }
+      { value: 'Bank Account', label: 'Bank Account', icon: 'bank' },
+      { value: 'Wallet', label: 'Wallet', icon: 'wallet' }
     ];
 
     function escapeHtml(str) {
@@ -1908,6 +1953,45 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
                         .replace(/>/g, '&gt;')
                         .replace(/"/g, '&quot;')
                         .replace(/'/g, '&#039;');
+    }
+
+    function uiIcon(name, size = '') {
+      return '<svg class="ui-icon ' + size + '" aria-hidden="true" focusable="false"><use href="#expenso-icon-' +
+        name + '"></use></svg>';
+    }
+
+    function setUiIcon(container, name) {
+      container.querySelector('use').setAttribute('href', '#expenso-icon-' + name);
+    }
+
+    function displayOptionName(value) {
+      if (!value) return '';
+      return value.replace(/^(?:(?:\\p{Extended_Pictographic}(?:\\uFE0F|\\p{Emoji_Modifier})?(?:\\u200D\\p{Extended_Pictographic}(?:\\uFE0F|\\p{Emoji_Modifier})?)*)|\\p{Regional_Indicator}{2})\\s*/u, '') || value;
+    }
+
+    function accountIcon(kind) {
+      return kind === 'Credit' ? 'card' : kind === 'Wallet' ? 'wallet' : 'bank';
+    }
+
+    const categoryIcons = {
+      '🏠': 'home', '🏡': 'home', '👨': 'users', '👩': 'users', '👪': 'users',
+      '💡': 'bolt', '✈': 'plane', '🍱': 'dining', '🍕': 'dining', '🛍': 'shopping',
+      '📈': 'chart', '📦': 'box', '🛒': 'cart', '🚗': 'car'
+    };
+
+    function renderCategoryChips(categories) {
+      const group = document.getElementById('categoryGroup');
+      replaceContents(group, ...categories.map(category => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'chip-btn category-chip py-2 px-2.5 rounded-xl text-xs font-medium text-slate-300';
+        const label = displayOptionName(category);
+        chip.title = label;
+        chip.innerHTML = uiIcon(categoryIcons[Array.from(category)[0]] || 'tag') +
+          '<span class="min-w-0 break-words">' + escapeHtml(label) + '</span>';
+        chip.onclick = function() { selectCategory(chip, category); };
+        return chip;
+      }));
     }
 
     function availableAccounts(mode) {
@@ -1937,13 +2021,13 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         const active = name === selected;
         const lastOdd = visible.length % 2 === 1 && index === visible.length - 1;
         button.type = 'button';
-        button.className = 'chip-btn min-w-0 py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-2 ' +
+        button.className = 'chip-btn account-chip min-w-0 py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-2 ' +
           (lastOdd ? 'col-span-2 justify-center ' : 'text-left ') +
           (active ? 'account-selected text-white' : 'text-slate-300 hover:text-white');
         button.setAttribute('aria-pressed', String(active));
-        const icon = accountTypes[name] === 'Credit' ? '💳' : accountTypes[name] === 'Bank Account' ? '🏦' : '📱';
-        button.innerHTML = '<span aria-hidden="true" class="shrink-0 text-sm">' + icon + '</span><span class="truncate">' +
-          escapeHtml(name.replace(/^[🏦💳📱]\\s*/u, '')) + '</span>';
+        button.innerHTML = uiIcon(accountIcon(accountTypes[name])) + '<span class="truncate">' +
+          escapeHtml(displayOptionName(name)) + '</span>';
+        button.title = displayOptionName(name);
         button.onclick = function() { selectAccount(name); };
         container.appendChild(button);
       });
@@ -1968,9 +2052,9 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         const kind = accountTypes[name];
         return {
           value: name,
-          label: name.replace(/^[🏦💳📱]\\s*/u, ''),
+          label: displayOptionName(name),
           caption: kind === 'Credit' ? 'Credit Card' : kind,
-          icon: kind === 'Credit' ? '💳' : kind === 'Wallet' ? '📱' : '🏦'
+          icon: accountIcon(kind)
         };
       });
       const emptyLabel = accountLoadState === 'loading' ? 'Loading accounts…' :
@@ -2024,8 +2108,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         main.className = 'account-option-main';
         const icon = document.createElement('span');
         icon.className = 'account-option-icon';
-        icon.setAttribute('aria-hidden', 'true');
-        icon.textContent = option.icon;
+        icon.innerHTML = uiIcon(option.icon);
         const copy = document.createElement('span');
         copy.className = 'account-option-copy';
         const label = document.createElement('span');
@@ -2040,8 +2123,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         main.append(icon, copy);
         const check = document.createElement('span');
         check.className = 'card-strategy-check';
-        check.setAttribute('aria-hidden', 'true');
-        check.textContent = '✓';
+        check.innerHTML = uiIcon('check', 'ui-icon-sm');
         button.append(main, check);
         button.onclick = function() { chooseAccountChoice(id, option.value, true); };
         return button;
@@ -2165,7 +2247,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       }
       const isCard = document.getElementById('newAccountTypeInput').value === 'credit';
       const choice = isCard ? newAccountTypes[0] : newAccountTypes[1];
-      persistAccount({ action: 'add', name: choice.icon + ' ' + name,
+      persistAccount({ action: 'add', name: (isCard ? '💳' : '🏦') + ' ' + name,
         kind: choice.label, card: isCard ? readAccountCard('new') : null });
     }
 
@@ -2339,16 +2421,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       });
       window.expensoCurrency = currency;
       window.expensoLocale = settings.locale;
-      const group = document.getElementById('categoryGroup');
-      const template = group.querySelector('button');
-      replaceContents(group, ...settings.categories.map(function(category) {
-        const chip = template.cloneNode(false);
-        chip.textContent = category;
-        chip.type = 'button';
-        chip.removeAttribute('onclick');
-        chip.onclick = function() { selectCategory(chip, category); };
-        return chip;
-      }));
+      renderCategoryChips(settings.categories);
       const selected = document.getElementById('selectedPaymentMode').value;
       const fallback = ['debit', 'cash', 'credit'].find(mode => availableAccounts(mode).length);
       document.getElementById('submitBtn').disabled = false;
@@ -2400,7 +2473,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       var stmtDay = meta.statement_day || 15;
       var dueDay = meta.due_day || 5;
 
-      var cleanName = acc.replace(/^[💳]\\s*/u, '');
+      var cleanName = displayOptionName(acc);
       var nameEl = document.getElementById('cardBadgeName');
       if (nameEl) nameEl.innerText = cleanName;
       var limEl = document.getElementById('cardBadgeLimit');
@@ -2461,7 +2534,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       if (opts.type === 'error') {
         glow.className = 'absolute -top-10 -left-10 w-28 h-28 rounded-full bg-rose-500/25 blur-2xl pointer-events-none transition-all duration-500';
         iconWrap.className = 'w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-base shadow-inner bg-rose-500/20 border border-rose-500/40 text-rose-300 mt-0.5 animate-pulse';
-        icon.innerText = '⚠️';
+        setUiIcon(icon, 'warning');
         badge.className = 'text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/40';
         progress.className = 'h-full bg-rose-500 w-full';
         hint.innerText = opts.targetCardId ? 'Tap to jump' : '';
@@ -2470,7 +2543,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       } else if (opts.type === 'success') {
         glow.className = 'absolute -top-10 -left-10 w-28 h-28 rounded-full bg-emerald-500/25 blur-2xl pointer-events-none transition-all duration-500';
         iconWrap.className = 'w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-base shadow-inner bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 mt-0.5';
-        icon.innerText = '⚡';
+        setUiIcon(icon, 'check');
         badge.className = 'text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
         progress.className = 'h-full bg-emerald-500 w-full';
         hint.style.display = 'none';
@@ -2568,7 +2641,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         var b = document.getElementById('amountCardBadge');
         if (b) {
           b.className = 'text-[9px] font-black uppercase tracking-wider text-rose-300 px-2 py-0.5 rounded-md bg-rose-500/25 border border-rose-500/40 animate-pulse';
-          b.innerText = '⚠️ Enter Amount';
+          b.innerText = 'Enter Amount';
           b.classList.remove('hidden');
         }
         var w = document.getElementById('amountWrap');
@@ -2582,13 +2655,13 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         var b = document.getElementById('accountCardBadge');
         if (b) {
           b.className = 'text-[9px] font-black uppercase tracking-wider text-rose-300 px-2 py-0.5 rounded-md bg-rose-500/25 border border-rose-500/40 animate-pulse';
-          b.innerText = '⚠️ Choose Bank';
+          b.innerText = 'Choose Bank';
         }
       } else if (cardId === 'categoryCard') {
         var b = document.getElementById('categoryCardBadge');
         if (b) {
           b.className = 'text-[9px] font-black uppercase tracking-wider text-rose-300 px-2 py-0.5 rounded-md bg-rose-500/25 border border-rose-500/40 animate-pulse';
-          b.innerText = '⚠️ Choose Category';
+          b.innerText = 'Choose Category';
         }
       }
 
@@ -2620,8 +2693,16 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       document.getElementById('amountHelp').textContent = isBill ? 'Choose a card to load its tracked balance' : 'Enter the purchase amount';
       document.getElementById('expenseModeBtn').setAttribute('aria-pressed', String(!isBill));
       document.getElementById('modeCCSettleBtn').setAttribute('aria-pressed', String(isBill));
-      const submit = document.getElementById('submitBtn');
-      if (!submit.disabled) submit.textContent = isBill ? 'Record payment' : 'Log expense';
+      if (!document.getElementById('submitBtn').disabled) updateSubmitButton(isBill);
+    }
+
+    function updateSubmitButton(isBill, pending = false) {
+      const button = document.getElementById('submitBtn');
+      button.disabled = pending;
+      button.classList.toggle('submit-busy', pending);
+      setUiIcon(button, pending ? 'loader' : isBill ? 'card' : 'receipt');
+      document.getElementById('submitLabel').textContent = pending ?
+        'Saving…' : isBill ? 'Record payment' : 'Log expense';
     }
 
     function setPaymentMode(mode) {
@@ -2696,11 +2777,11 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       var selected = document.getElementById('selectedSettleCC').value;
       container.innerHTML = cards.map(function(cardName) {
         var isSel = cardName === selected;
-        var cls = isSel
-          ? 'chip-selected py-2 px-3 rounded-xl text-xs font-bold text-left flex items-center justify-between'
-          : 'chip-btn py-2 px-3 rounded-xl text-xs font-medium text-left text-slate-300 flex items-center justify-between';
-        var safeAttr = escapeHtml(cardName);
-        return '<button type="button" data-card="' + safeAttr + '" onclick="selectSettleCC(this.dataset.card)" class="' + cls + '"><span>' + escapeHtml(cardName) + '</span></button>';
+        var cls = 'chip-btn account-chip min-w-0 py-2 px-3 rounded-xl text-xs font-semibold text-left flex items-center gap-2 ' +
+          (isSel ? 'chip-selected' : 'text-slate-300');
+        return '<button type="button" data-card="' + escapeHtml(cardName) + '" aria-pressed="' + isSel +
+          '" onclick="selectSettleCC(this.dataset.card)" class="' + cls + '">' + uiIcon('card') +
+          '<span class="min-w-0 break-words">' + escapeHtml(displayOptionName(cardName)) + '</span></button>';
       }).join('');
     }
 
@@ -2873,20 +2954,12 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         dateFriendly: document.getElementById('activeDateDisplay').innerText
       };
 
-      const buttonLabel = isBill ? 'Record payment' : 'Log expense';
-      var submitBtn = document.getElementById('submitBtn');
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span>⏳ Logging...</span>';
-      }
+      updateSubmitButton(isBill, true);
 
       if (typeof google !== 'undefined' && google.script && google.script.run) {
         const runner = google.script.run
           .withSuccessHandler(function(res) {
-            if (submitBtn) {
-              submitBtn.disabled = false;
-              submitBtn.textContent = buttonLabel;
-            }
+            updateSubmitButton(isBill);
             if (!res || !res.success) {
               if (res?.refreshQuote) refreshBillQuote();
               alert(res?.error || 'Could not save this transaction.');
@@ -2898,19 +2971,13 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
             showSuccessModal(payload);
           })
           .withFailureHandler(function(err) {
-            if (submitBtn) {
-              submitBtn.disabled = false;
-              submitBtn.textContent = buttonLabel;
-            }
+            updateSubmitButton(isBill);
             alert('Could not save: ' + err);
           });
         if (isBill) runner.logCreditCardBillPayment(payload);
         else runner.logExpenseFromWebApp(payload);
       } else {
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = buttonLabel;
-        }
+        updateSubmitButton(isBill);
         alert('The tracker connection is unavailable. Reopen the web app and try again.');
       }
     }
@@ -2930,7 +2997,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         data.paymentStatus ? 'Payment recorded' : 'Expense recorded';
       if (account) {
         document.getElementById('receiptHeading').textContent = account.heading;
-        document.getElementById('receiptAccountName').textContent = account.name;
+        document.getElementById('receiptAccountName').textContent = displayOptionName(account.name);
         document.getElementById('receiptAccountSummary').textContent = account.summary;
       } else {
         const amount = parseFloat(data.amount) || 0;
@@ -2942,8 +3009,8 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
           'Full card payment recorded' : data.paymentStatus === 'Partial' ? 'Partial card payment recorded' :
           data.spendingFor === '${SOMEONE_ELSE}' ? 'Purchase for someone else saved' : 'Expense saved';
         document.getElementById('modalCategoryLabel').textContent = data.paymentStatus ? 'Credit card' : 'Category';
-        document.getElementById('modalCategory').textContent = data.paymentStatus ? data.card : data.category;
-        document.getElementById('modalAccount').textContent = data.account;
+        document.getElementById('modalCategory').textContent = displayOptionName(data.paymentStatus ? data.card : data.category);
+        document.getElementById('modalAccount').textContent = displayOptionName(data.account);
         const description = data.paymentStatus ? data.statementThrough : (data.description || '').trim();
         document.getElementById('receiptDetailLabel').textContent = data.paymentStatus ? 'Statement through' : 'Note';
         document.getElementById('modalDescription').textContent = description;
