@@ -15,6 +15,7 @@ class Sheet {
     this.rows = [...Array.from({ length: headerRow - 1 }, () => []), headers, ...rows];
     this.hidden = [];
     this.writes = [];
+    this.valueReads = [];
     this.formats = new Map();
     this.heights = new Map();
     this.charts = [];
@@ -83,7 +84,10 @@ class Sheet {
       getLastColumn: () => col + width - 1,
       getNumRows: () => count,
       getNumColumns: () => width,
-      getValues: cells,
+      getValues: () => {
+        this.valueReads.push(count * width);
+        return cells();
+      },
       getValue: () => cells()[0][0],
       getNextDataCell: direction => {
         assert.equal(direction, 'UP');
@@ -182,12 +186,15 @@ const systems = {
   ])
 };
 const properties = new Map();
+const settingsCache = new Map();
+let settingsRevision = 0;
+let cacheUnavailable = false;
 const dashboard = systems.Dashboard;
 dashboard.getRange('G4').setValue('December 2026');
 dashboard.getRange('B12').setFormula('=REPT("█",4)');
 dashboard.getRange('I28').setFormula('=Settings!AH2');
 systems.Trends.getRange('A4').setValue(2026);
-systems.Settings.getRange('R1000').setFormula('=1');
+systems.Settings.getRange('R15001').setFormula('=1');
 systems['All Expenses'].formats.set('6:1', { background: '#f4f1fa', numberFormat: 'dd mmm yyyy', font: 'Arial' });
 systems.Settings.formats.set('7:4', { background: '#ffffff', font: 'Arial', align: 'left' });
 systems.Settings.formats.set('10:8', { numberFormat: '₹0.00' });
@@ -200,6 +207,7 @@ const active = { getId: () => activeId, getSheetByName: name => systems[name], g
 const app = vm.createContext({
   Date: TrackerDate, Logger: { log() {} },
   Utilities: {
+    getUuid: () => 'settings-revision-' + ++settingsRevision,
     formatDate(date, zone, format) {
       if (format === 'MMMM yyyy') return new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'long', year: 'numeric' }).format(date);
       return new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(date).slice(0, format === 'yyyy-MM' ? 7 : 10);
@@ -235,6 +243,16 @@ const app = vm.createContext({
     getProperty: key => properties.get(key), setProperty: (key, value) => properties.set(key, value),
     deleteProperty: key => properties.delete(key)
   }) },
+  CacheService: { getScriptCache() {
+    if (cacheUnavailable) throw new Error('Cache temporarily unavailable');
+    return {
+      get: key => settingsCache.get(key) || null,
+      put(key, value, expiry) {
+        assert.equal(expiry, 30);
+        settingsCache.set(key, value);
+      }
+    };
+  } },
   LockService: { getScriptLock() {
     let held = false;
     return { waitLock() { held = true; }, tryLock() { held = true; return true; }, hasLock() { return held; }, releaseLock() { held = false; } };
@@ -253,11 +271,33 @@ const hiddenColumns = () => Object.fromEntries(Object.entries(systems).map(([nam
 assert.deepEqual(hiddenColumns(), expectedHiddenColumns);
 const defaultIcon = app.doGet().faviconUrl;
 assert.match(defaultIcon, /^https:\/\/.*\/expenso_app_icon\.png$/);
+assert.ok(systems.Settings.valueReads.length > 0);
+assert.ok(systems.Settings.valueReads.every(size => size <= 16), 'Startup reads only the populated Settings tables');
+const readsBeforeReload = systems.Settings.valueReads.length;
 const liveHtml = app.doGet().content;
+assert.equal(systems.Settings.valueReads.length, readsBeforeReload, 'A warm launch reuses the startup settings');
+assert.match(liveHtml, /<style id="expenso-utility-styles">[\s\S]*?\.rounded-xl\s*\{/);
+assert.doesNotMatch(liveHtml, /<script[^>]+src="https:\/\/cdn\.tailwindcss\.com/);
 assert.ok(liveHtml.includes('id="expensoBrandIcon" src="' + defaultIcon + '"'));
 const bootPayload = content => JSON.parse(content.match(/id="initialTrackerSettings">([\s\S]*?)<\/script>/)[1]);
 assert.deepEqual(bootPayload(liveHtml).settings.accounts.map(account => account.paymentMode), ['credit', 'debit', 'debit', 'cash', 'debit']);
 assert.equal(bootPayload(liveHtml).settings.cards[0].name, 'Personal Card');
+const extraCategory = systems.Settings.getRange('A40');
+extraCategory.setValue('Weekend');
+assert.ok(app.getAppSettings().categories.includes('Weekend'), 'Live settings bypass the startup cache');
+app.onEdit({ range: extraCategory, source: active });
+assert.ok(bootPayload(app.doGet().content).settings.categories.includes('Weekend'), 'Manual Settings edits invalidate startup');
+extraCategory.setValue('');
+app.onEdit({ range: extraCategory, source: active });
+const statementDay = systems['Credit Cards'].getRange('I6');
+statementDay.setValue(21);
+app.onEdit({ range: statementDay, source: active });
+assert.equal(bootPayload(app.doGet().content).settings.cards[0].statement_day, 21);
+statementDay.setValue(20);
+app.onEdit({ range: statementDay, source: active });
+cacheUnavailable = true;
+assert.equal(bootPayload(app.doGet().content).settings.cards[0].statement_day, 20, 'Startup reads Sheets when the cache is unavailable');
+cacheUnavailable = false;
 const specialName = '</script><b>Test Account</b>';
 assert.equal(bootPayload(app.getFintechAppHtml_(defaultIcon, { settings: { accounts: [{ name: specialName }] } }))
   .settings.accounts[0].name, specialName);
@@ -485,7 +525,9 @@ assert.equal(systems.Settings.getRange('D8').getValue(), 'New Card', 'Archiving 
 assert.match(systems.Settings.getRange('D8').getNotes()[0][0], /archived payment account/);
 assert.ok(app.saveAccountSetting({ action: 'add', name: 'New Card', card: details }).cards.some(card => card.name === 'New Card'));
 assert.equal(systems.Settings.getRange('D8').getNotes()[0][0], '');
+assert.ok(!bootPayload(app.doGet().content).settings.accounts.some(account => account.name === 'New Bank'));
 assert.ok(app.saveAccountSetting({ action: 'add', name: 'New Bank' }).accounts.some(account => account.name === 'New Bank' && account.paymentMode === 'debit'));
+assert.ok(bootPayload(app.doGet().content).settings.accounts.some(account => account.name === 'New Bank'));
 assert.equal(systems.Settings.getRange('F11').getValue(), 'New Bank');
 assert.equal(systems.Settings.getRange('G11').getValue(), 'Bank Account');
 app.saveAccountSetting({ action: 'edit', name: 'New Bank', kind: 'Wallet' });
@@ -493,6 +535,7 @@ assert.equal(systems.Settings.getRange('G11').getValue(), 'Wallet');
 app.saveAccountSetting({ action: 'archive', name: 'New Bank' });
 assert.equal(systems.Settings.getRange('F11').getValue(), 'New Bank');
 assert.ok(!app.getAppSettings().accounts.some(account => account.name === 'New Bank'));
+assert.ok(!bootPayload(app.doGet().content).settings.accounts.some(account => account.name === 'New Bank'));
 
 // Simulate an imported native table and the card row left by a failed older deployment.
 cardsSheet.skipNumberFormatOnCopy = true;

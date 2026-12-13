@@ -38,6 +38,8 @@ const CREDIT_ACCOUNT_COLUMN = 4;
 const DEBIT_ACCOUNT_COLUMN = 6;
 const ACCOUNT_ARCHIVE_NOTE = "Expenso: archived payment account";
 const PENDING_REPORT = "EXPENSO_SYNC_PENDING";
+const SETTINGS_CACHE_REVISION = "EXPENSO_SETTINGS_REVISION";
+const SETTINGS_CACHE_TTL_SECONDS = 30;
 const DEFAULT_EXPENSO_ICON_URL = "https://raw.githubusercontent.com/rohannc/Expenso/main/assets/expenso_app_icon.png";
 
 function onOpen(event) {
@@ -58,11 +60,12 @@ function onOpen(event) {
 }
 
 function doGet() {
-  const configured = (PropertiesService.getScriptProperties().getProperty("EXPENSO_ICON_URL") || "").trim();
+  const properties = PropertiesService.getScriptProperties();
+  const configured = (properties.getProperty("EXPENSO_ICON_URL") || "").trim();
   const iconUrl = /^https:\/\/[^\s"'<>]+\.png(?:[?#][^\s"'<>]*)?$/i.test(configured) ? configured : DEFAULT_EXPENSO_ICON_URL;
   let startup;
   try {
-    startup = { settings: getAppSettings() };
+    startup = { settings: startupSettings_(getTracker_(properties), properties) };
   } catch (error) {
     startup = { error: String(error.message || error) };
     Logger.log("Payment options could not load: " + startup.error);
@@ -73,8 +76,8 @@ function doGet() {
     .setFaviconUrl(iconUrl);
 }
 
-function getTracker_() {
-  const id = PropertiesService.getScriptProperties().getProperty("EXPENSO_SHEET_ID");
+function getTracker_(properties = PropertiesService.getScriptProperties()) {
+  const id = properties.getProperty("EXPENSO_SHEET_ID");
   const active = SpreadsheetApp.getActiveSpreadsheet();
   if (id && active && active.getId() !== id) {
     throw new Error("This copy has another spreadsheet's binding. Set EXPENSO_SHEET_ID to this copy's spreadsheet ID.");
@@ -111,39 +114,38 @@ function trackerCards_(ss) {
   }] : []);
 }
 
-function settingsTable_(sheet, column, width) {
-  // Read the table's own height. Settings has calculation columns that extend much farther down.
-  const bottom = sheet.getRange(sheet.getMaxRows(), column);
-  const last = bottom.getValue() ? bottom.getRow() : bottom.getNextDataCell(SpreadsheetApp.Direction.UP).getRow();
-  return last < SETTINGS_FIRST_ROW ? null : sheet.getRange(SETTINGS_FIRST_ROW, column, last - SETTINGS_FIRST_ROW + 1, width);
+function settingsLastRow_(sheet, column, lastRow) {
+  if (lastRow < SETTINGS_FIRST_ROW) return lastRow;
+  const bottom = sheet.getRange(lastRow, column);
+  return bottom.getValue() !== "" ? lastRow : bottom.getNextDataCell(SpreadsheetApp.Direction.UP).getRow();
 }
 
-function settingsRows_(sheet) {
-  const count = sheet.getLastRow() - SETTINGS_FIRST_ROW + 1;
-  // Report helpers sit to the right of the settings and are never needed to load the form.
-  return count > 0 ? sheet.getRange(SETTINGS_FIRST_ROW, 1, count, 10).getValues() : [];
+function settingsValues_(sheet, column, width, lastRow) {
+  return lastRow < SETTINGS_FIRST_ROW ? [] :
+    sheet.getRange(SETTINGS_FIRST_ROW, column, lastRow - SETTINGS_FIRST_ROW + 1, width).getValues();
 }
 
-function accountRoster_(sheet, rows = settingsRows_(sheet)) {
-  let count = rows.length;
-  while (count > 0 && !rows[count - 1][CREDIT_ACCOUNT_COLUMN - 1] && !rows[count - 1][DEBIT_ACCOUNT_COLUMN - 1]) count--;
-  if (!count) return [];
-  const notes = sheet.getRange(SETTINGS_FIRST_ROW, CREDIT_ACCOUNT_COLUMN, count,
-    DEBIT_ACCOUNT_COLUMN - CREDIT_ACCOUNT_COLUMN + 1).getNotes();
-  const accountRows = rows.slice(0, count);
-  return [CREDIT_ACCOUNT_COLUMN, DEBIT_ACCOUNT_COLUMN].flatMap(column => {
-    const credit = column === CREDIT_ACCOUNT_COLUMN;
-    return accountRows.flatMap((values, index) => {
-      const name = values[column - 1];
-      if (typeof name !== "string" || !name.trim()) return [];
-      const kind = String(values[column]).trim().toLowerCase();
-      const type = credit ? "Credit" : ["Bank Account", "Wallet"].find(value => value.toLowerCase() === kind);
-      if (!type) return [];
-      const note = notes[index][column - CREDIT_ACCOUNT_COLUMN] || "";
-      return [{ name, type, column, row: SETTINGS_FIRST_ROW + index, note,
-        archived: note.split("\n").includes(ACCOUNT_ARCHIVE_NOTE) }];
-    });
-  });
+function settingsAccountRows_(sheet, lastRow = sheet.getLastRow()) {
+  const creditEnd = settingsLastRow_(sheet, CREDIT_ACCOUNT_COLUMN, lastRow);
+  const debitEnd = settingsLastRow_(sheet, DEBIT_ACCOUNT_COLUMN, lastRow);
+  return settingsValues_(sheet, CREDIT_ACCOUNT_COLUMN, DEBIT_ACCOUNT_COLUMN - CREDIT_ACCOUNT_COLUMN + 2,
+    Math.max(creditEnd, debitEnd));
+}
+
+function accountRoster_(sheet, rows = settingsAccountRows_(sheet)) {
+  if (!rows.length) return [];
+  const debitOffset = DEBIT_ACCOUNT_COLUMN - CREDIT_ACCOUNT_COLUMN;
+  const notes = sheet.getRange(SETTINGS_FIRST_ROW, CREDIT_ACCOUNT_COLUMN, rows.length, debitOffset + 1).getNotes();
+  return [0, debitOffset].flatMap(offset => rows.flatMap((values, index) => {
+    const name = values[offset];
+    if (typeof name !== "string" || !name.trim()) return [];
+    const kind = String(values[offset + 1]).trim().toLowerCase();
+    const type = offset === 0 ? "Credit" : ["Bank Account", "Wallet"].find(value => value.toLowerCase() === kind);
+    if (!type) return [];
+    const note = notes[index][offset] || "";
+    return [{ name, type, column: CREDIT_ACCOUNT_COLUMN + offset, row: SETTINGS_FIRST_ROW + index, note,
+      archived: note.split("\n").includes(ACCOUNT_ARCHIVE_NOTE) }];
+  }));
 }
 
 function purchasePaymentMode_(account) {
@@ -153,12 +155,15 @@ function purchasePaymentMode_(account) {
 
 function expenseSettings_(ss) {
   const sheet = trackerSheet_(ss, "Settings");
-  const rows = settingsRows_(sheet);
-  const preferences = Object.fromEntries(rows.flatMap(row => row[8] ? [[row[8], row[9]]] : []));
+  // The far-right report helpers extend far below the tables used by the app.
+  const lastRow = sheet.getLastRow();
+  const categoryRows = settingsValues_(sheet, 1, 1, settingsLastRow_(sheet, 1, lastRow));
+  const preferenceRows = settingsValues_(sheet, 9, 2, settingsLastRow_(sheet, 9, lastRow));
+  const preferences = Object.fromEntries(preferenceRows.filter(([name]) => name));
   const locale = String(preferences.Locale || "en-IN");
   return {
-    categories: rows.map(row => row[0]).filter(category => typeof category === "string" && category.trim()),
-    accounts: accountRoster_(sheet, rows).filter(account => !account.archived)
+    categories: categoryRows.map(([category]) => category).filter(category => typeof category === "string" && category.trim()),
+    accounts: accountRoster_(sheet, settingsAccountRows_(sheet, lastRow)).filter(account => !account.archived)
       .map(account => ({ name: account.name, type: account.type, paymentMode: purchasePaymentMode_(account) })),
     currencySymbol: String(preferences["Currency Symbol"] || "₹"),
     locale,
@@ -167,10 +172,42 @@ function expenseSettings_(ss) {
 }
 
 function getAppSettings() {
-  const ss = getTracker_();
+  return trackerSettings_(getTracker_());
+}
+
+function trackerSettings_(ss) {
   const settings = expenseSettings_(ss);
   const activeCards = new Set(settings.accounts.filter(account => account.type === "Credit").map(account => account.name));
   return { ...settings, cards: activeCards.size ? trackerCards_(ss).filter(card => activeCards.has(card.name)) : [] };
+}
+
+function startupSettings_(ss, properties) {
+  // A reader already in progress can only repopulate its previous revision after an edit.
+  const revision = properties.getProperty(SETTINGS_CACHE_REVISION) || "0";
+  const key = "expenso-startup-v1:" + ss.getId() + ":" + revision;
+  let cache;
+  try {
+    cache = CacheService.getScriptCache();
+    const cached = cache.get(key);
+    if (cached) return JSON.parse(cached);
+  } catch (error) {
+    Logger.log("Startup settings cache read skipped: " + error);
+  }
+  const settings = trackerSettings_(ss);
+  try {
+    if (cache) cache.put(key, JSON.stringify(settings), SETTINGS_CACHE_TTL_SECONDS);
+  } catch (error) {
+    Logger.log("Startup settings cache write skipped: " + error);
+  }
+  return settings;
+}
+
+function invalidateStartupSettings_() {
+  try {
+    PropertiesService.getScriptProperties().setProperty(SETTINGS_CACHE_REVISION, Utilities.getUuid());
+  } catch (error) {
+    Logger.log("Startup settings cache invalidation skipped: " + error);
+  }
 }
 
 function validDate_(date) {
@@ -412,7 +449,7 @@ function getCardSettlementQuote(data) {
   try {
     const ss = getTracker_();
     const date = String(data.date || "");
-    const settings = getAppSettings();
+    const settings = trackerSettings_(ss);
     const card = settings.cards.find(item => item.name === data.card);
     if (!card) throw new Error("This card is unavailable. Reload the app and choose an active card.");
     const dateError = paymentDateError_(date, isoDate_(new Date(), settings.timeZone));
@@ -435,7 +472,7 @@ function logCreditCardBillPayment(data) {
     const cutoff = String(data.statementThrough || "");
     const id = String(data.id || "");
     const amount = paymentCents_(data.amount);
-    const settings = getAppSettings();
+    const settings = trackerSettings_(ss);
     const dateError = paymentDateError_(date, isoDate_(now, settings.timeZone));
     if (dateError) throw new Error(dateError);
     if (!validDate_(cutoff) || cutoff > date) throw new Error("Statement Through must be on or before the payment date.");
@@ -627,7 +664,8 @@ function saveAccountSetting(change) {
     const sheet = trackerSheet_(ss, "Settings");
     const input = String(change.name || "").trim();
     if (!input || input.length > 80 || isCashAccount_(input)) throw new Error("Enter a valid account name.");
-    const roster = accountRoster_(sheet);
+    const accountRows = settingsAccountRows_(sheet);
+    const roster = accountRoster_(sheet, accountRows);
     const entry = roster.find(account => account.name.toLowerCase() === input.toLowerCase());
     if (change.action === "add" && roster.some(account => account !== entry && !account.archived &&
         accountNameKey_(account.name) === accountNameKey_(input))) {
@@ -657,9 +695,9 @@ function saveAccountSetting(change) {
       if (change.card) saveCardDetails_(ss, name, change.card);
       if (change.action === "add") {
         const column = isCard ? CREDIT_ACCOUNT_COLUMN : DEBIT_ACCOUNT_COLUMN;
-        const rows = settingsTable_(sheet, column, 1)?.getValues() || [];
-        const gap = rows.findIndex(([account]) => !account);
-        const row = entry?.row || SETTINGS_FIRST_ROW + (gap === -1 ? rows.length : gap);
+        const offset = column - CREDIT_ACCOUNT_COLUMN;
+        const gap = accountRows.findIndex(row => !row[offset]);
+        const row = entry?.row || SETTINGS_FIRST_ROW + (gap === -1 ? accountRows.length : gap);
         const values = isCard ? [sheetLiteral_(name)] : [sheetLiteral_(name), type];
         styleTableRows_(sheet, row, 1, values.length, column, SETTINGS_FIRST_ROW).setValues([values]);
         if (entry?.archived) {
@@ -670,7 +708,8 @@ function saveAccountSetting(change) {
       }
     }
     SpreadsheetApp.flush();
-    return getAppSettings();
+    invalidateStartupSettings_();
+    return trackerSettings_(ss);
   } finally {
     if (lock.hasLock()) lock.releaseLock();
   }
@@ -740,7 +779,10 @@ function onEdit(event) {
   const range = event?.range;
   if (!range || range.getLastRow() < FIRST_DATA_ROW) return;
   const name = range.getSheet().getName();
-  if (name === EXPENSE_SHEET || name === "Card Bill Payments") {
+  if ((name === "Settings" && range.getLastRow() >= SETTINGS_FIRST_ROW && range.getColumn() <= 10) ||
+      (name === "Credit Cards" && range.getColumn() <= 12)) {
+    invalidateStartupSettings_();
+  } else if (name === EXPENSE_SHEET || name === "Card Bill Payments") {
     queueTrackerSync_();
   }
 }
@@ -770,6 +812,7 @@ function uiIconSymbols_() {
     plane: '<path d="M12 3v18m-3 0 3-2 3 2M4 13l8-5 8 5m-16 0v2l8-3 8 3v-2"/>',
     dining: '<path d="M5 3v5a3 3 0 0 0 6 0V3M8 3v18m11 0V3c-2 0-4 4-4 7v3h4"/>',
     shopping: '<path d="M5 8h14l1 12H4L5 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/>',
+    gift: '<rect x="3" y="7" width="18" height="4.5" rx="1.5"/><path d="M5 11.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7.5M12 7v13M12 7H9.5a2.25 2.25 0 1 1 0-4.5C11 2.5 12 5 12 7Zm0 0h2.5a2.25 2.25 0 1 0 0-4.5C13 2.5 12 5 12 7Z"/>',
     chart: '<path d="M4 4v16h16M8 15l4-4 3 2 5-6m-4 0h4v4"/>',
     box: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M4 7.5l8 4.5v9m-4-15.8 8 4.5"/>',
     cart: '<path d="M3 4h2l2.4 10h10.8l2-7H6m2 10h11"/><circle cx="9" cy="20" r="1"/><circle cx="17" cy="20" r="1"/>',
@@ -860,8 +903,1489 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
   <title>Expenso — The Expense Tracker</title>
   <link rel="icon" type="image/png" href="${icon}">
   <link rel="apple-touch-icon" href="${icon}">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@800&display=swap" rel="stylesheet">
+  <style id="expenso-utility-styles">
+    /* BEGIN GENERATED TAILWIND CSS */
+*, ::before, ::after {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}
+
+::backdrop {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}/*
+! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com
+*//*
+1. Prevent padding and border from affecting element width. (https://github.com/mozdevs/cssremedy/issues/4)
+2. Allow adding a border to an element by just adding a border-width. (https://github.com/tailwindcss/tailwindcss/pull/116)
+*/
+
+*,
+::before,
+::after {
+  box-sizing: border-box; /* 1 */
+  border-width: 0; /* 2 */
+  border-style: solid; /* 2 */
+  border-color: #e5e7eb; /* 2 */
+}
+
+::before,
+::after {
+  --tw-content: '';
+}
+
+/*
+1. Use a consistent sensible line-height in all browsers.
+2. Prevent adjustments of font size after orientation changes in iOS.
+3. Use a more readable tab size.
+4. Use the user's configured \`sans\` font-family by default.
+5. Use the user's configured \`sans\` font-feature-settings by default.
+6. Use the user's configured \`sans\` font-variation-settings by default.
+7. Disable tap highlights on iOS
+*/
+
+html,
+:host {
+  line-height: 1.5; /* 1 */
+  -webkit-text-size-adjust: 100%; /* 2 */
+  -moz-tab-size: 4; /* 3 */
+  tab-size: 4; /* 3 */
+  font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"; /* 4 */
+  font-feature-settings: normal; /* 5 */
+  font-variation-settings: normal; /* 6 */
+  -webkit-tap-highlight-color: transparent; /* 7 */
+}
+
+/*
+1. Remove the margin in all browsers.
+2. Inherit line-height from \`html\` so users can set them as a class directly on the \`html\` element.
+*/
+
+body {
+  margin: 0; /* 1 */
+  line-height: inherit; /* 2 */
+}
+
+/*
+1. Add the correct height in Firefox.
+2. Correct the inheritance of border color in Firefox. (https://bugzilla.mozilla.org/show_bug.cgi?id=190655)
+3. Ensure horizontal rules are visible by default.
+*/
+
+hr {
+  height: 0; /* 1 */
+  color: inherit; /* 2 */
+  border-top-width: 1px; /* 3 */
+}
+
+/*
+Add the correct text decoration in Chrome, Edge, and Safari.
+*/
+
+abbr:where([title]) {
+  text-decoration: underline dotted;
+}
+
+/*
+Remove the default font size and weight for headings.
+*/
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/*
+Reset links to optimize for opt-in styling instead of opt-out.
+*/
+
+a {
+  color: inherit;
+  text-decoration: inherit;
+}
+
+/*
+Add the correct font weight in Edge and Safari.
+*/
+
+b,
+strong {
+  font-weight: bolder;
+}
+
+/*
+1. Use the user's configured \`mono\` font-family by default.
+2. Use the user's configured \`mono\` font-feature-settings by default.
+3. Use the user's configured \`mono\` font-variation-settings by default.
+4. Correct the odd \`em\` font sizing in all browsers.
+*/
+
+code,
+kbd,
+samp,
+pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; /* 1 */
+  font-feature-settings: normal; /* 2 */
+  font-variation-settings: normal; /* 3 */
+  font-size: 1em; /* 4 */
+}
+
+/*
+Add the correct font size in all browsers.
+*/
+
+small {
+  font-size: 80%;
+}
+
+/*
+Prevent \`sub\` and \`sup\` elements from affecting the line height in all browsers.
+*/
+
+sub,
+sup {
+  font-size: 75%;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+
+sub {
+  bottom: -0.25em;
+}
+
+sup {
+  top: -0.5em;
+}
+
+/*
+1. Remove text indentation from table contents in Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=999088, https://bugs.webkit.org/show_bug.cgi?id=201297)
+2. Correct table border color inheritance in all Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=935729, https://bugs.webkit.org/show_bug.cgi?id=195016)
+3. Remove gaps between table borders by default.
+*/
+
+table {
+  text-indent: 0; /* 1 */
+  border-color: inherit; /* 2 */
+  border-collapse: collapse; /* 3 */
+}
+
+/*
+1. Change the font styles in all browsers.
+2. Remove the margin in Firefox and Safari.
+3. Remove default padding in all browsers.
+*/
+
+button,
+input,
+optgroup,
+select,
+textarea {
+  font-family: inherit; /* 1 */
+  font-feature-settings: inherit; /* 1 */
+  font-variation-settings: inherit; /* 1 */
+  font-size: 100%; /* 1 */
+  font-weight: inherit; /* 1 */
+  line-height: inherit; /* 1 */
+  letter-spacing: inherit; /* 1 */
+  color: inherit; /* 1 */
+  margin: 0; /* 2 */
+  padding: 0; /* 3 */
+}
+
+/*
+Remove the inheritance of text transform in Edge and Firefox.
+*/
+
+button,
+select {
+  text-transform: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Remove default button styles.
+*/
+
+button,
+input:where([type='button']),
+input:where([type='reset']),
+input:where([type='submit']) {
+  -webkit-appearance: button; /* 1 */
+  background-color: transparent; /* 2 */
+  background-image: none; /* 2 */
+}
+
+/*
+Use the modern Firefox focus style for all focusable elements.
+*/
+
+:-moz-focusring {
+  outline: auto;
+}
+
+/*
+Remove the additional \`:invalid\` styles in Firefox. (https://github.com/mozilla/gecko-dev/blob/2f9eacd9d3d995c937b4251a5557d95d494c9be1/layout/style/res/forms.css#L728-L737)
+*/
+
+:-moz-ui-invalid {
+  box-shadow: none;
+}
+
+/*
+Add the correct vertical alignment in Chrome and Firefox.
+*/
+
+progress {
+  vertical-align: baseline;
+}
+
+/*
+Correct the cursor style of increment and decrement buttons in Safari.
+*/
+
+::-webkit-inner-spin-button,
+::-webkit-outer-spin-button {
+  height: auto;
+}
+
+/*
+1. Correct the odd appearance in Chrome and Safari.
+2. Correct the outline style in Safari.
+*/
+
+[type='search'] {
+  -webkit-appearance: textfield; /* 1 */
+  outline-offset: -2px; /* 2 */
+}
+
+/*
+Remove the inner padding in Chrome and Safari on macOS.
+*/
+
+::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Change font properties to \`inherit\` in Safari.
+*/
+
+::-webkit-file-upload-button {
+  -webkit-appearance: button; /* 1 */
+  font: inherit; /* 2 */
+}
+
+/*
+Add the correct display in Chrome and Safari.
+*/
+
+summary {
+  display: list-item;
+}
+
+/*
+Removes the default spacing and border for appropriate elements.
+*/
+
+blockquote,
+dl,
+dd,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+hr,
+figure,
+p,
+pre {
+  margin: 0;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+
+legend {
+  padding: 0;
+}
+
+ol,
+ul,
+menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+Reset default styling for dialogs.
+*/
+dialog {
+  padding: 0;
+}
+
+/*
+Prevent resizing textareas horizontally by default.
+*/
+
+textarea {
+  resize: vertical;
+}
+
+/*
+1. Reset the default placeholder opacity in Firefox. (https://github.com/tailwindlabs/tailwindcss/issues/3300)
+2. Set the default placeholder color to the user's configured gray 400 color.
+*/
+
+input::placeholder,
+textarea::placeholder {
+  opacity: 1; /* 1 */
+  color: #9ca3af; /* 2 */
+}
+
+/*
+Set the default cursor for buttons.
+*/
+
+button,
+[role="button"] {
+  cursor: pointer;
+}
+
+/*
+Make sure disabled buttons don't get the pointer cursor.
+*/
+:disabled {
+  cursor: default;
+}
+
+/*
+1. Make replaced elements \`display: block\` by default. (https://github.com/mozdevs/cssremedy/issues/14)
+2. Add \`vertical-align: middle\` to align replaced elements more sensibly by default. (https://github.com/jensimmons/cssremedy/issues/14#issuecomment-634934210)
+   This can trigger a poorly considered lint error in some tools but is included by design.
+*/
+
+img,
+svg,
+video,
+canvas,
+audio,
+iframe,
+embed,
+object {
+  display: block; /* 1 */
+  vertical-align: middle; /* 2 */
+}
+
+/*
+Constrain images and videos to the parent width and preserve their intrinsic aspect ratio. (https://github.com/mozdevs/cssremedy/issues/14)
+*/
+
+img,
+video {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Make elements with the HTML hidden attribute stay hidden by default */
+[hidden]:where(:not([hidden="until-found"])) {
+  display: none;
+}
+.container {
+  width: 100%;
+}
+@media (min-width: 640px) {
+
+  .container {
+    max-width: 640px;
+  }
+}
+@media (min-width: 768px) {
+
+  .container {
+    max-width: 768px;
+  }
+}
+@media (min-width: 1024px) {
+
+  .container {
+    max-width: 1024px;
+  }
+}
+@media (min-width: 1280px) {
+
+  .container {
+    max-width: 1280px;
+  }
+}
+@media (min-width: 1536px) {
+
+  .container {
+    max-width: 1536px;
+  }
+}
+.pointer-events-none {
+  pointer-events: none;
+}
+.\\!visible {
+  visibility: visible !important;
+}
+.visible {
+  visibility: visible;
+}
+.static {
+  position: static;
+}
+.fixed {
+  position: fixed;
+}
+.absolute {
+  position: absolute;
+}
+.relative {
+  position: relative;
+}
+.inset-0 {
+  inset: 0px;
+}
+.-bottom-16 {
+  bottom: -4rem;
+}
+.-left-10 {
+  left: -2.5rem;
+}
+.-left-16 {
+  left: -4rem;
+}
+.-right-16 {
+  right: -4rem;
+}
+.-top-10 {
+  top: -2.5rem;
+}
+.-top-16 {
+  top: -4rem;
+}
+.bottom-0 {
+  bottom: 0px;
+}
+.left-0 {
+  left: 0px;
+}
+.left-3 {
+  left: 0.75rem;
+}
+.right-0 {
+  right: 0px;
+}
+.right-2\\.5 {
+  right: 0.625rem;
+}
+.right-3 {
+  right: 0.75rem;
+}
+.right-4 {
+  right: 1rem;
+}
+.top-2\\.5 {
+  top: 0.625rem;
+}
+.top-3 {
+  top: 0.75rem;
+}
+.top-4 {
+  top: 1rem;
+}
+.z-50 {
+  z-index: 50;
+}
+.z-\\[60\\] {
+  z-index: 60;
+}
+.col-span-2 {
+  grid-column: span 2 / span 2;
+}
+.mx-auto {
+  margin-left: auto;
+  margin-right: auto;
+}
+.my-3 {
+  margin-top: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.my-4 {
+  margin-top: 1rem;
+  margin-bottom: 1rem;
+}
+.mb-1 {
+  margin-bottom: 0.25rem;
+}
+.mb-2\\.5 {
+  margin-bottom: 0.625rem;
+}
+.mb-3 {
+  margin-bottom: 0.75rem;
+}
+.mb-5 {
+  margin-bottom: 1.25rem;
+}
+.mt-0\\.5 {
+  margin-top: 0.125rem;
+}
+.mt-1 {
+  margin-top: 0.25rem;
+}
+.mt-2 {
+  margin-top: 0.5rem;
+}
+.mt-3 {
+  margin-top: 0.75rem;
+}
+.block {
+  display: block;
+}
+.inline {
+  display: inline;
+}
+.flex {
+  display: flex;
+}
+.inline-flex {
+  display: inline-flex;
+}
+.table {
+  display: table;
+}
+.grid {
+  display: grid;
+}
+.hidden {
+  display: none;
+}
+.h-1 {
+  height: 0.25rem;
+}
+.h-1\\.5 {
+  height: 0.375rem;
+}
+.h-16 {
+  height: 4rem;
+}
+.h-28 {
+  height: 7rem;
+}
+.h-3 {
+  height: 0.75rem;
+}
+.h-3\\.5 {
+  height: 0.875rem;
+}
+.h-36 {
+  height: 9rem;
+}
+.h-4 {
+  height: 1rem;
+}
+.h-6 {
+  height: 1.5rem;
+}
+.h-7 {
+  height: 1.75rem;
+}
+.h-8 {
+  height: 2rem;
+}
+.h-9 {
+  height: 2.25rem;
+}
+.h-full {
+  height: 100%;
+}
+.min-h-9 {
+  min-height: 2.25rem;
+}
+.min-h-screen {
+  min-height: 100vh;
+}
+.w-1\\.5 {
+  width: 0.375rem;
+}
+.w-16 {
+  width: 4rem;
+}
+.w-28 {
+  width: 7rem;
+}
+.w-3 {
+  width: 0.75rem;
+}
+.w-3\\.5 {
+  width: 0.875rem;
+}
+.w-36 {
+  width: 9rem;
+}
+.w-4 {
+  width: 1rem;
+}
+.w-52 {
+  width: 13rem;
+}
+.w-6 {
+  width: 1.5rem;
+}
+.w-7 {
+  width: 1.75rem;
+}
+.w-8 {
+  width: 2rem;
+}
+.w-9 {
+  width: 2.25rem;
+}
+.w-full {
+  width: 100%;
+}
+.min-w-0 {
+  min-width: 0px;
+}
+.max-w-\\[170px\\] {
+  max-width: 170px;
+}
+.max-w-md {
+  max-width: 28rem;
+}
+.max-w-sm {
+  max-width: 24rem;
+}
+.flex-1 {
+  flex: 1 1 0%;
+}
+.flex-shrink {
+  flex-shrink: 1;
+}
+.shrink-0 {
+  flex-shrink: 0;
+}
+.scale-100 {
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}
+.scale-95 {
+  --tw-scale-x: .95;
+  --tw-scale-y: .95;
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}
+.transform {
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}
+@keyframes pulse {
+
+  50% {
+    opacity: .5;
+  }
+}
+.animate-pulse {
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+.cursor-not-allowed {
+  cursor: not-allowed;
+}
+.cursor-pointer {
+  cursor: pointer;
+}
+.list-none {
+  list-style-type: none;
+}
+.grid-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.grid-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.grid-cols-7 {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.flex-col {
+  flex-direction: column;
+}
+.flex-wrap {
+  flex-wrap: wrap;
+}
+.items-start {
+  align-items: flex-start;
+}
+.items-center {
+  align-items: center;
+}
+.justify-center {
+  justify-content: center;
+}
+.justify-between {
+  justify-content: space-between;
+}
+.gap-1 {
+  gap: 0.25rem;
+}
+.gap-1\\.5 {
+  gap: 0.375rem;
+}
+.gap-2 {
+  gap: 0.5rem;
+}
+.gap-2\\.5 {
+  gap: 0.625rem;
+}
+.gap-3 {
+  gap: 0.75rem;
+}
+.space-y-1\\.5 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.375rem * var(--tw-space-y-reverse));
+}
+.space-y-2 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.5rem * var(--tw-space-y-reverse));
+}
+.space-y-2\\.5 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.625rem * var(--tw-space-y-reverse));
+}
+.space-y-3 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.75rem * var(--tw-space-y-reverse));
+}
+.space-y-4 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(1rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(1rem * var(--tw-space-y-reverse));
+}
+.overflow-hidden {
+  overflow: hidden;
+}
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.text-wrap {
+  text-wrap: wrap;
+}
+.break-words {
+  overflow-wrap: break-word;
+}
+.rounded-2xl {
+  border-radius: 1rem;
+}
+.rounded-3xl {
+  border-radius: 1.5rem;
+}
+.rounded-full {
+  border-radius: 9999px;
+}
+.rounded-lg {
+  border-radius: 0.5rem;
+}
+.rounded-md {
+  border-radius: 0.375rem;
+}
+.rounded-xl {
+  border-radius: 0.75rem;
+}
+.border {
+  border-width: 1px;
+}
+.border-b {
+  border-bottom-width: 1px;
+}
+.border-t {
+  border-top-width: 1px;
+}
+.border-amber-500\\/30 {
+  border-color: rgb(245 158 11 / 0.3);
+}
+.border-blue-400\\/30 {
+  border-color: rgb(96 165 250 / 0.3);
+}
+.border-blue-500\\/30 {
+  border-color: rgb(59 130 246 / 0.3);
+}
+.border-emerald-500\\/30 {
+  border-color: rgb(16 185 129 / 0.3);
+}
+.border-emerald-500\\/40 {
+  border-color: rgb(16 185 129 / 0.4);
+}
+.border-purple-500\\/30 {
+  border-color: rgb(168 85 247 / 0.3);
+}
+.border-rose-500\\/20 {
+  border-color: rgb(244 63 94 / 0.2);
+}
+.border-rose-500\\/40 {
+  border-color: rgb(244 63 94 / 0.4);
+}
+.border-slate-700\\/50 {
+  border-color: rgb(51 65 85 / 0.5);
+}
+.border-slate-700\\/60 {
+  border-color: rgb(51 65 85 / 0.6);
+}
+.border-slate-700\\/80 {
+  border-color: rgb(51 65 85 / 0.8);
+}
+.border-slate-800 {
+  --tw-border-opacity: 1;
+  border-color: rgb(30 41 59 / var(--tw-border-opacity, 1));
+}
+.border-slate-800\\/60 {
+  border-color: rgb(30 41 59 / 0.6);
+}
+.border-slate-800\\/80 {
+  border-color: rgb(30 41 59 / 0.8);
+}
+.border-slate-800\\/90 {
+  border-color: rgb(30 41 59 / 0.9);
+}
+.bg-\\[\\#0b1220\\] {
+  --tw-bg-opacity: 1;
+  background-color: rgb(11 18 32 / var(--tw-bg-opacity, 1));
+}
+.bg-\\[\\#0e1626\\] {
+  --tw-bg-opacity: 1;
+  background-color: rgb(14 22 38 / var(--tw-bg-opacity, 1));
+}
+.bg-\\[\\#101726\\] {
+  --tw-bg-opacity: 1;
+  background-color: rgb(16 23 38 / var(--tw-bg-opacity, 1));
+}
+.bg-\\[\\#131c2e\\] {
+  --tw-bg-opacity: 1;
+  background-color: rgb(19 28 46 / var(--tw-bg-opacity, 1));
+}
+.bg-amber-500\\/15 {
+  background-color: rgb(245 158 11 / 0.15);
+}
+.bg-blue-500\\/15 {
+  background-color: rgb(59 130 246 / 0.15);
+}
+.bg-blue-500\\/20 {
+  background-color: rgb(59 130 246 / 0.2);
+}
+.bg-emerald-400 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(52 211 153 / var(--tw-bg-opacity, 1));
+}
+.bg-emerald-500 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(16 185 129 / var(--tw-bg-opacity, 1));
+}
+.bg-emerald-500\\/10 {
+  background-color: rgb(16 185 129 / 0.1);
+}
+.bg-emerald-500\\/15 {
+  background-color: rgb(16 185 129 / 0.15);
+}
+.bg-emerald-500\\/20 {
+  background-color: rgb(16 185 129 / 0.2);
+}
+.bg-emerald-500\\/25 {
+  background-color: rgb(16 185 129 / 0.25);
+}
+.bg-purple-500\\/15 {
+  background-color: rgb(168 85 247 / 0.15);
+}
+.bg-rose-400 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(251 113 133 / var(--tw-bg-opacity, 1));
+}
+.bg-rose-500 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(244 63 94 / var(--tw-bg-opacity, 1));
+}
+.bg-rose-500\\/10 {
+  background-color: rgb(244 63 94 / 0.1);
+}
+.bg-rose-500\\/20 {
+  background-color: rgb(244 63 94 / 0.2);
+}
+.bg-rose-500\\/25 {
+  background-color: rgb(244 63 94 / 0.25);
+}
+.bg-slate-800 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(30 41 59 / var(--tw-bg-opacity, 1));
+}
+.bg-slate-800\\/70 {
+  background-color: rgb(30 41 59 / 0.7);
+}
+.bg-slate-800\\/80 {
+  background-color: rgb(30 41 59 / 0.8);
+}
+.bg-slate-900\\/70 {
+  background-color: rgb(15 23 42 / 0.7);
+}
+.bg-slate-900\\/95 {
+  background-color: rgb(15 23 42 / 0.95);
+}
+.bg-slate-950\\/80 {
+  background-color: rgb(2 6 23 / 0.8);
+}
+.bg-teal-500\\/20 {
+  background-color: rgb(20 184 166 / 0.2);
+}
+.bg-transparent {
+  background-color: transparent;
+}
+.bg-gradient-to-b {
+  background-image: linear-gradient(to bottom, var(--tw-gradient-stops));
+}
+.bg-gradient-to-r {
+  background-image: linear-gradient(to right, var(--tw-gradient-stops));
+}
+.bg-gradient-to-tr {
+  background-image: linear-gradient(to top right, var(--tw-gradient-stops));
+}
+.from-blue-950\\/70 {
+  --tw-gradient-from: rgb(23 37 84 / 0.7) var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(23 37 84 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}
+.from-emerald-600 {
+  --tw-gradient-from: #059669 var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(5 150 105 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}
+.from-slate-900 {
+  --tw-gradient-from: #0f172a var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(15 23 42 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}
+.to-\\[\\#10192e\\] {
+  --tw-gradient-to: #10192e var(--tw-gradient-to-position);
+}
+.to-indigo-950\\/50 {
+  --tw-gradient-to: rgb(30 27 75 / 0.5) var(--tw-gradient-to-position);
+}
+.to-teal-500 {
+  --tw-gradient-to: #14b8a6 var(--tw-gradient-to-position);
+}
+.to-teal-600 {
+  --tw-gradient-to: #0d9488 var(--tw-gradient-to-position);
+}
+.p-1 {
+  padding: 0.25rem;
+}
+.p-1\\.5 {
+  padding: 0.375rem;
+}
+.p-3 {
+  padding: 0.75rem;
+}
+.p-3\\.5 {
+  padding: 0.875rem;
+}
+.p-4 {
+  padding: 1rem;
+}
+.p-6 {
+  padding: 1.5rem;
+}
+.px-1 {
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
+}
+.px-1\\.5 {
+  padding-left: 0.375rem;
+  padding-right: 0.375rem;
+}
+.px-2 {
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+.px-2\\.5 {
+  padding-left: 0.625rem;
+  padding-right: 0.625rem;
+}
+.px-3 {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+.px-4 {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+.py-0\\.5 {
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+}
+.py-1 {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
+.py-1\\.5 {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+}
+.py-2 {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+.py-2\\.5 {
+  padding-top: 0.625rem;
+  padding-bottom: 0.625rem;
+}
+.py-3 {
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+.py-3\\.5 {
+  padding-top: 0.875rem;
+  padding-bottom: 0.875rem;
+}
+.pb-12 {
+  padding-bottom: 3rem;
+}
+.pb-2 {
+  padding-bottom: 0.5rem;
+}
+.pb-3 {
+  padding-bottom: 0.75rem;
+}
+.pr-6 {
+  padding-right: 1.5rem;
+}
+.pt-0\\.5 {
+  padding-top: 0.125rem;
+}
+.pt-3 {
+  padding-top: 0.75rem;
+}
+.text-left {
+  text-align: left;
+}
+.text-center {
+  text-align: center;
+}
+.text-right {
+  text-align: right;
+}
+.text-2xl {
+  font-size: 1.5rem;
+  line-height: 2rem;
+}
+.text-4xl {
+  font-size: 2.25rem;
+  line-height: 2.5rem;
+}
+.text-\\[10px\\] {
+  font-size: 10px;
+}
+.text-\\[11px\\] {
+  font-size: 11px;
+}
+.text-\\[9\\.5px\\] {
+  font-size: 9.5px;
+}
+.text-\\[9px\\] {
+  font-size: 9px;
+}
+.text-base {
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+.text-lg {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+}
+.text-sm {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.text-xs {
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.font-black {
+  font-weight: 900;
+}
+.font-bold {
+  font-weight: 700;
+}
+.font-extrabold {
+  font-weight: 800;
+}
+.font-medium {
+  font-weight: 500;
+}
+.font-semibold {
+  font-weight: 600;
+}
+.uppercase {
+  text-transform: uppercase;
+}
+.leading-relaxed {
+  line-height: 1.625;
+}
+.leading-snug {
+  line-height: 1.375;
+}
+.leading-tight {
+  line-height: 1.25;
+}
+.tracking-tight {
+  letter-spacing: -0.025em;
+}
+.tracking-wide {
+  letter-spacing: 0.025em;
+}
+.tracking-wider {
+  letter-spacing: 0.05em;
+}
+.tracking-widest {
+  letter-spacing: 0.1em;
+}
+.text-amber-400 {
+  --tw-text-opacity: 1;
+  color: rgb(251 191 36 / var(--tw-text-opacity, 1));
+}
+.text-blue-300 {
+  --tw-text-opacity: 1;
+  color: rgb(147 197 253 / var(--tw-text-opacity, 1));
+}
+.text-blue-400 {
+  --tw-text-opacity: 1;
+  color: rgb(96 165 250 / var(--tw-text-opacity, 1));
+}
+.text-emerald-300 {
+  --tw-text-opacity: 1;
+  color: rgb(110 231 183 / var(--tw-text-opacity, 1));
+}
+.text-emerald-400 {
+  --tw-text-opacity: 1;
+  color: rgb(52 211 153 / var(--tw-text-opacity, 1));
+}
+.text-purple-400 {
+  --tw-text-opacity: 1;
+  color: rgb(192 132 252 / var(--tw-text-opacity, 1));
+}
+.text-rose-300 {
+  --tw-text-opacity: 1;
+  color: rgb(253 164 175 / var(--tw-text-opacity, 1));
+}
+.text-rose-400 {
+  --tw-text-opacity: 1;
+  color: rgb(251 113 133 / var(--tw-text-opacity, 1));
+}
+.text-rose-400\\/90 {
+  color: rgb(251 113 133 / 0.9);
+}
+.text-slate-200 {
+  --tw-text-opacity: 1;
+  color: rgb(226 232 240 / var(--tw-text-opacity, 1));
+}
+.text-slate-300 {
+  --tw-text-opacity: 1;
+  color: rgb(203 213 225 / var(--tw-text-opacity, 1));
+}
+.text-slate-400 {
+  --tw-text-opacity: 1;
+  color: rgb(148 163 184 / var(--tw-text-opacity, 1));
+}
+.text-slate-500 {
+  --tw-text-opacity: 1;
+  color: rgb(100 116 139 / var(--tw-text-opacity, 1));
+}
+.text-white {
+  --tw-text-opacity: 1;
+  color: rgb(255 255 255 / var(--tw-text-opacity, 1));
+}
+.placeholder-slate-500::placeholder {
+  --tw-placeholder-opacity: 1;
+  color: rgb(100 116 139 / var(--tw-placeholder-opacity, 1));
+}
+.placeholder-slate-600::placeholder {
+  --tw-placeholder-opacity: 1;
+  color: rgb(71 85 105 / var(--tw-placeholder-opacity, 1));
+}
+.opacity-0 {
+  opacity: 0;
+}
+.opacity-100 {
+  opacity: 1;
+}
+.opacity-75 {
+  opacity: 0.75;
+}
+.shadow-2xl {
+  --tw-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+  --tw-shadow-colored: 0 25px 50px -12px var(--tw-shadow-color);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+.shadow-inner {
+  --tw-shadow: inset 0 2px 4px 0 rgb(0 0 0 / 0.05);
+  --tw-shadow-colored: inset 0 2px 4px 0 var(--tw-shadow-color);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+.shadow-lg {
+  --tw-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --tw-shadow-colored: 0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+.shadow-sm {
+  --tw-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --tw-shadow-colored: 0 1px 2px 0 var(--tw-shadow-color);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+.shadow-xl {
+  --tw-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  --tw-shadow-colored: 0 20px 25px -5px var(--tw-shadow-color), 0 8px 10px -6px var(--tw-shadow-color);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+.shadow-black\\/90 {
+  --tw-shadow-color: rgb(0 0 0 / 0.9);
+  --tw-shadow: var(--tw-shadow-colored);
+}
+.shadow-emerald-500\\/20 {
+  --tw-shadow-color: rgb(16 185 129 / 0.2);
+  --tw-shadow: var(--tw-shadow-colored);
+}
+.shadow-emerald-500\\/25 {
+  --tw-shadow-color: rgb(16 185 129 / 0.25);
+  --tw-shadow: var(--tw-shadow-colored);
+}
+.shadow-emerald-600\\/30 {
+  --tw-shadow-color: rgb(5 150 105 / 0.3);
+  --tw-shadow: var(--tw-shadow-colored);
+}
+.shadow-emerald-600\\/40 {
+  --tw-shadow-color: rgb(5 150 105 / 0.4);
+  --tw-shadow: var(--tw-shadow-colored);
+}
+.shadow-emerald-950\\/80 {
+  --tw-shadow-color: rgb(2 44 34 / 0.8);
+  --tw-shadow: var(--tw-shadow-colored);
+}
+.outline {
+  outline-style: solid;
+}
+.ring-2 {
+  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+}
+.ring-rose-500\\/50 {
+  --tw-ring-color: rgb(244 63 94 / 0.5);
+}
+.blur {
+  --tw-blur: blur(8px);
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}
+.blur-2xl {
+  --tw-blur: blur(40px);
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}
+.blur-3xl {
+  --tw-blur: blur(64px);
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}
+.filter {
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}
+.backdrop-blur-2xl {
+  --tw-backdrop-blur: blur(40px);
+  -webkit-backdrop-filter: var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);
+  backdrop-filter: var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);
+}
+.backdrop-blur-xl {
+  --tw-backdrop-blur: blur(24px);
+  -webkit-backdrop-filter: var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);
+  backdrop-filter: var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);
+}
+.backdrop-filter {
+  -webkit-backdrop-filter: var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);
+  backdrop-filter: var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);
+}
+.transition {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+.transition-all {
+  transition-property: all;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+.duration-0 {
+  transition-duration: 0s;
+}
+.duration-300 {
+  transition-duration: 300ms;
+}
+.duration-500 {
+  transition-duration: 500ms;
+}
+.ease-linear {
+  transition-timing-function: linear;
+}
+.hover\\:bg-rose-500\\/20:hover {
+  background-color: rgb(244 63 94 / 0.2);
+}
+.hover\\:bg-slate-700:hover {
+  --tw-bg-opacity: 1;
+  background-color: rgb(51 65 85 / var(--tw-bg-opacity, 1));
+}
+.hover\\:from-emerald-500:hover {
+  --tw-gradient-from: #10b981 var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(16 185 129 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}
+.hover\\:to-teal-500:hover {
+  --tw-gradient-to: #14b8a6 var(--tw-gradient-to-position);
+}
+.hover\\:text-white:hover {
+  --tw-text-opacity: 1;
+  color: rgb(255 255 255 / var(--tw-text-opacity, 1));
+}
+.focus\\:border-emerald-500:focus {
+  --tw-border-opacity: 1;
+  border-color: rgb(16 185 129 / var(--tw-border-opacity, 1));
+}
+.focus\\:outline-none:focus {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+.active\\:scale-90:active {
+  --tw-scale-x: .9;
+  --tw-scale-y: .9;
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}
+.active\\:scale-95:active {
+  --tw-scale-x: .95;
+  --tw-scale-y: .95;
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}
+.active\\:scale-\\[0\\.98\\]:active {
+  --tw-scale-x: 0.98;
+  --tw-scale-y: 0.98;
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}
+    /* END GENERATED TAILWIND CSS */
+  </style>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <style>
     * { font-family: 'DM Sans', -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
     body { background-color: #090d16; color: #f8fafc; }
@@ -876,8 +2400,10 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
     .ui-icon-sm { width: 0.8rem; height: 0.8rem; }
     .ui-icon-lg { width: 1.25rem; height: 1.25rem; }
     .category-chip {
-      display: flex; min-height: 40px; min-width: 0; align-items: center; gap: 8px; text-align: left;
+      display: flex; min-height: 40px; min-width: 0; align-items: center; gap: 8px;
     }
+    .category-chip, .account-chip { justify-content: center; text-align: center; }
+    .category-chip > span, .account-chip > span { min-width: 0; overflow-wrap: anywhere; }
     .category-chip .ui-icon, .account-chip .ui-icon, .account-option-icon { color: #b9a7f4; }
     .chip-selected .ui-icon, .account-selected .ui-icon, .account-picker-option[aria-pressed="true"] .account-option-icon {
       color: inherit;
@@ -984,6 +2510,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       min-width: 0;
       min-height: 52px;
       align-items: center;
+      justify-content: center;
       gap: 8px;
       padding: 8px 9px;
       border: 1px solid #504066;
@@ -993,11 +2520,11 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       font-size: 12px;
       font-weight: 700;
       line-height: 1.3;
-      text-align: left;
+      text-align: center;
       cursor: pointer;
       transition: background-color 150ms, border-color 150ms;
     }
-    .bill-card-choice:last-child:nth-child(odd) { grid-column: 1 / -1; justify-content: center; }
+    .bill-card-choice:last-child:nth-child(odd) { grid-column: 1 / -1; }
     .bill-card-choice > span:last-child { min-width: 0; overflow-wrap: anywhere; }
     .bill-card-choice:hover { border-color: #aa90d2; background: #392a50; }
     .bill-card-choice[aria-pressed="true"] {
@@ -1335,7 +2862,10 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
     .account-dialog .card-strategy-select { font-size: 14px; }
     .account-picker-trigger {
       min-width: 0;
+      justify-content: center;
+      padding-inline: 36px;
       font-weight: 700;
+      text-align: center;
       outline-offset: 1px;
     }
     .account-picker-trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1347,9 +2877,25 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       scrollbar-color: #9276b9 #211830;
       scrollbar-width: thin;
     }
-    .account-picker-option { box-sizing: border-box; width: 100%; padding: 8px 10px; overflow-wrap: anywhere; }
+    .account-picker-option {
+      display: grid;
+      grid-template-columns: 0.8rem minmax(0, 1fr) 0.8rem;
+      box-sizing: border-box;
+      width: 100%;
+      padding: 8px 10px;
+      overflow-wrap: anywhere;
+      text-align: center;
+    }
     .account-picker-option:focus-visible { outline-offset: -2px; }
-    .account-option-main { display: flex; min-width: 0; align-items: center; gap: 9px; }
+    .account-picker-option .card-strategy-check { grid-column: 3; justify-self: end; }
+    .account-option-main {
+      grid-column: 2;
+      display: flex;
+      min-width: 0;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+    }
     .account-option-icon { display: flex; flex: none; }
     .account-option-copy { display: grid; min-width: 0; gap: 2px; }
     .account-option-caption { color: #cabbe3; font-size: 11px; font-weight: 550; }
@@ -1505,8 +3051,8 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         <!-- Category Row -->
         <div class="flex items-center justify-between text-xs pb-2 border-b border-slate-800/60">
           <span class="text-slate-400 font-semibold flex items-center gap-2">
-            <span class="w-6 h-6 rounded-lg bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400 shrink-0">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.568 3H5.25A2.25 2.25 0 003 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 005.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 009.568 3z"></path><path stroke-linecap="round" stroke-linejoin="round" d="M6 6h.008v.008H6V6z"></path></svg>
+            <span id="receiptCategoryIcon" class="w-6 h-6 rounded-lg bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400 shrink-0">
+              ${uiIcon_("tag", "ui-icon-sm")}
             </span>
             <span id="modalCategoryLabel">Category</span>
           </span>
@@ -1632,7 +3178,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
     <div class="flex items-center gap-2.5">
       <div class="app-brand-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-        <img id="expensoBrandIcon" src="${icon}" alt="" width="40" height="40"
+        <img id="expensoBrandIcon" src="${icon}" alt="" width="40" height="40" decoding="async"
           onerror="if (this.src === '${DEFAULT_EXPENSO_ICON_URL}') this.hidden = true; else this.src = '${DEFAULT_EXPENSO_ICON_URL}'">
       </div>
       <div>
@@ -2045,8 +3591,13 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
     const categoryIcons = {
       '🏠': 'home', '🏡': 'home', '👨': 'users', '👩': 'users', '👪': 'users',
       '💡': 'bolt', '✈': 'plane', '🍱': 'dining', '🍕': 'dining', '🛍': 'shopping',
-      '📈': 'chart', '📦': 'box', '🛒': 'cart', '🚗': 'car'
+      '📈': 'chart', '📦': 'box', '🛒': 'cart', '🚗': 'car', '🎁': 'gift'
     };
+
+    function categoryIcon(category) {
+      const marker = Array.from(category || '')[0];
+      return categoryIcons[marker] || (/^gift(?:s|ings?)?$/i.test(displayOptionName(category).trim()) ? 'gift' : 'tag');
+    }
 
     function renderCategoryChips(categories) {
       const group = document.getElementById('categoryGroup');
@@ -2056,8 +3607,8 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         chip.className = 'chip-btn category-chip py-2 px-2.5 rounded-xl text-xs font-medium text-slate-300';
         const label = displayOptionName(category);
         chip.title = label;
-        chip.innerHTML = uiIcon(categoryIcons[Array.from(category)[0]] || 'tag') +
-          '<span class="min-w-0 break-words">' + escapeHtml(label) + '</span>';
+        chip.innerHTML = uiIcon(categoryIcon(category)) +
+          '<span>' + escapeHtml(label) + '</span>';
         chip.onclick = function() { selectCategory(chip, category); };
         return chip;
       }));
@@ -2091,10 +3642,10 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         const lastOdd = visible.length % 2 === 1 && index === visible.length - 1;
         button.type = 'button';
         button.className = 'chip-btn account-chip min-w-0 py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-2 ' +
-          (lastOdd ? 'col-span-2 justify-center ' : 'text-left ') +
+          (lastOdd ? 'col-span-2 ' : '') +
           (active ? 'account-selected text-white' : 'text-slate-300 hover:text-white');
         button.setAttribute('aria-pressed', String(active));
-        button.innerHTML = uiIcon(accountIcon(accountTypes[name])) + '<span class="truncate">' +
+        button.innerHTML = uiIcon(accountIcon(accountTypes[name])) + '<span>' +
           escapeHtml(displayOptionName(name)) + '</span>';
         button.title = displayOptionName(name);
         button.onclick = function() { selectAccount(name); };
@@ -3072,6 +4623,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
           'Full card payment recorded' : data.paymentStatus === 'Partial' ? 'Partial card payment recorded' :
           data.spendingFor === '${SOMEONE_ELSE}' ? 'Purchase for someone else saved' : 'Expense saved';
         document.getElementById('modalCategoryLabel').textContent = data.paymentStatus ? 'Credit card' : 'Category';
+        setUiIcon(document.getElementById('receiptCategoryIcon'), data.paymentStatus ? 'card' : categoryIcon(data.category));
         document.getElementById('modalCategory').textContent = displayOptionName(data.paymentStatus ? data.card : data.category);
         document.getElementById('modalAccount').textContent = displayOptionName(data.account);
         const description = data.paymentStatus ? data.statementThrough : (data.description || '').trim();
