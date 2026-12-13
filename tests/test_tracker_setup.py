@@ -59,7 +59,7 @@ class SetupTests(unittest.TestCase):
 
     def test_cash_only_and_extended_card_setup(self):
         original = hashlib.sha256(STARTER.read_bytes()).digest()
-        for count in (1, 14):
+        for count in (1, 28):
             with self.subTest(count=count), ZipFile(BytesIO(generate_tracker(config(count)))) as workbook:
                 self.assertIsNone(workbook.testzip())
                 sheets = {name: ET.fromstring(workbook.read(part(name))) for name in SHEETS}
@@ -71,6 +71,16 @@ class SetupTests(unittest.TestCase):
                 self.assertEqual(value(settings, "F7"), "💵 Cash")
                 self.assertEqual(value(settings, "J16"), "UTC")
                 self.assertIsNone(value(settings, "L7"))
+                offset = max(0, count - 12)
+                report_last = max(3091, 3027 + 2 * count + 9) + offset
+                def setting_formula(address):
+                    return settings.find(f'.//{q("c")}[@r="{address}"]/{q("f")}')
+                self.assertIn("$J$18", setting_formula("R27").text)
+                self.assertEqual(setting_formula("R29").text, f"{30 + offset}+$R$7")
+                self.assertEqual(setting_formula("R8").text, "$R$31+$R$30+4")
+                self.assertEqual(setting_formula("AV2").get("ref"), f"AV2:AV{report_last - 26 - offset}")
+                self.assertIn(f"ROW()+{24 + offset}", setting_formula("AW2").text)
+                self.assertIn('"<>For Someone Else"', setting_formula("AY2").text)
                 styles = ET.fromstring(workbook.read("xl/styles.xml"))
                 formats = {item.get("numFmtId"): item.get("formatCode") for item in styles.find(q("numFmts"))}
                 cell_styles = styles.find(q("cellXfs"))

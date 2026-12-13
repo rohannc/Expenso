@@ -27,6 +27,7 @@ PERSONAL_SPEND_CRITERION = ',\'All Expenses\'!$I:$I,"<>For Someone Else"'
 CASH = "💵 Cash"
 MAX_CATEGORIES = 2995
 MAX_ACCOUNTS = 14995
+DASHBOARD_BASE_LAST_ROW = 3027
 TIME_ZONES = {"Asia/Kolkata": timezone(timedelta(hours=5, minutes=30)), "UTC": timezone.utc}
 
 
@@ -276,11 +277,39 @@ def trend_categories(sheet, count, *, labels=()):
     write_cell(row_cell(total, "O"), 0, formula=f'IF($E$25="","",IFERROR(N{number}/COUNTIF($J$25:$J$36,">0"),0))')
 
 
+def extend_dashboard_projection(dashboard, helper_rows, last, target, heading_offset):
+    region = data(dashboard)
+    template = indexed_rows(dashboard)[last]
+    first_helper = last + 1 - heading_offset
+    last_helper = target - heading_offset
+    for number in range(last + 1, target + 1):
+        row = deepcopy(template)
+        move_row(row, number)
+        for cell in row:
+            formula = cell.find(q("f"))
+            if formula is not None:
+                formula.text = re.sub(r"(Settings!\$A[VW])\d+", lambda match: match[1] + str(number - heading_offset), formula.text)
+        region.append(row)
+    for column in ("AV", "AW"):
+        anchor = get_cell(helper_rows, column + "2")
+        formula = anchor.find(q("f"))
+        formula.set("ref", f"{column}2:{column}{last_helper}")
+        for number in range(first_helper, last_helper + 1):
+            cell = row_cell(helper_rows[number], column)
+            write_cell(cell, style=anchor.get("s"))
+            ET.SubElement(cell, q("f"), {"t": "shared", "si": formula.get("si")})
+    for rule in dashboard.findall(q("conditionalFormatting")):
+        rule.set("sqref", re.sub(rf"(?<=[A-Z]){last}\b", str(target), rule.get("sqref")))
+
+
 def expand_dashboard(dashboard, settings, labels):
     slots = max(12, len(labels))
     delta = slots - 12
     bottom = 11 + slots
     rows = indexed_rows(dashboard)
+    last_row = max(rows) + delta
+    helper_rows = indexed_rows(settings)
+    average_section = get_cell(helper_rows, "R29") is not None
     if delta:
         for number, row in rows.items():
             if number >= 23:
@@ -302,15 +331,17 @@ def expand_dashboard(dashboard, settings, labels):
             for first, last in (("B", "D"), ("I", "K")):
                 ET.SubElement(merges, q("mergeCell"), {"ref": f"{first}{number}:{last}{number}"})
         merges.set("count", str(len(merges)))
-        helper_rows = indexed_rows(settings)
-        for number in range(2, 3002):
-            for column, old in (("AV", 26), ("AW", 25)):
-                cell = get_cell(helper_rows, f"{column}{number}")
-                formula = cell.find(q("f"))
-                if formula.text:
-                    formula.text = formula.text.replace(f"ROW()+{old}", f"ROW()+{old + delta}")
-        set_cell(helper_rows, "R8", formula=f"{30 + delta}+$R$7")
-        set_cell(helper_rows, "R9", formula=f"OR($R$4>$R$11,$R$5>$R$26,$R$8+1+$R$11>{3027 + delta})")
+        for column in ("AV", "AW"):
+            formula = get_cell(helper_rows, column + "2").find(q("f"))
+            formula.text = re.sub(r"ROW\(\)\+(2[456])\b", lambda match: f"ROW()+{int(match[1]) + delta}", formula.text)
+        set_cell(helper_rows, "R29" if average_section else "R8", formula=f"{30 + delta}+$R$7")
+    if average_section:
+        target = max(last_row, DASHBOARD_BASE_LAST_ROW + delta + 2 * max(1, len(labels)) + 9)
+        if target > last_row:
+            extend_dashboard_projection(dashboard, helper_rows, last_row, target, 26 + delta)
+            last_row = target
+    if delta or average_section:
+        set_cell(helper_rows, "R9", formula=f"OR($R$4>$R$11,$R$5>$R$26,$R$8+1+$R$11>{last_row})")
     rows = indexed_rows(dashboard)
     for number in range(12, bottom + 1):
         src = number - 10

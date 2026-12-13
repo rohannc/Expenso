@@ -47,6 +47,11 @@ STATIC = {
             ("Base Currency", "Currency Symbol", "Currency Format", "Currency Preview", "Locale", "Current Calendar Year",
              "Current Month Code", "Current Month Name", "Tracking Mode", "Tracker Time Zone", "Current Month", "Tracking Start Month"), 7)},
         **{f"R{row}": name for row, name in enumerate(month_name[1:], 12)},
+        "S27": "Category Average Start",
+        "S28": "Completed Months In Average", "S29": "Monthly Average Title Row",
+        "S30": "Category Comparison Rows", "S31": "Budget Comparison Chart Row",
+        "S32": "Budget And Average Chart Scale",
+        "AY1": "Average Monthly Spend",
         "J7": "INR (₹)", "J8": "₹", "J9": "Indian", "J10": 123456.78, "J11": "en-IN",
         "J15": "Pure Expense Tracking", "J16": "Asia/Kolkata", "F7": CASH, "G7": "Wallet",
     },
@@ -74,6 +79,9 @@ FORMULA_STRINGS = {
     "Imported summary", "Ledger", "Monthly Expenses", "Monthly spending, budget and account activity",
     "No Account Activity", "No Categories Configured", "No Expenses Recorded", "No account activity",
     "No entries", "No expenses recorded", "No expenses recorded for ", "No spends", "Optimal (≤15%)",
+    "Monthly Average vs Budget", "Budget vs Average Spend", "Monthly Budget", "Avg. Spend", "Avg. Left",
+    "Budget Used", "Average Spend", "From ", "Through ", " Completed Month", "s", "−",
+    "No categories configured", "No completed months",
     "Other Accounts (", "Other Categories (", "Paid", "Partial", "Payment Account", "Select A Reporting Month",
     "The selected month exceeds the prepared Dashboard rows. Full records are in All Expenses.",
     "Two-Part Payment", "Unspecified", "mmm", "mmmm yyyy", "yyyy-mm", "<>For Someone Else", "For Someone Else",
@@ -207,10 +215,13 @@ def build_starter(design):
     strip_package(parts)
     dashboard, settings, trends = (sheets[name] for name in ("Dashboard", "Settings", "Trends"))
     settings_rows = indexed_rows(settings)
+    if get_cell(settings_rows, "R29") is None:
+        raise ValueError("Use a design copy with the Dashboard monthly average section.")
     f = get_cell(settings_rows, "R2").findtext(q("f"))
     f = f.replace("$R$25>=2026", "$R$25>=1901").replace("DATE(2026,11,1)", 'IF(ISNUMBER($J$18),$J$18,DATE(1901,1,1))')
     set_cell(settings_rows, "R2", formula=f)
     set_cell(settings_rows, "J18", style=53)
+    set_cell(settings_rows, "R27", formula='IF($J$18="",$J$17,$J$18)')
     dashboard_rows = indexed_rows(dashboard)
     set_cell(dashboard_rows, "G4", formula="Settings!$J$14")
     message = get_cell(dashboard_rows, "A3").findtext(q("f"))
@@ -235,6 +246,12 @@ def verify_starter(path):
             raise ValueError("Unexpected starter tab order.")
         for name in SHEETS:
             sheet = ET.fromstring(workbook.read(part(name)))
+            if name == "Settings":
+                rows = indexed_rows(sheet)
+                for address, fragment in {"R27": "$J$18", "R28": "$J$17", "R29": "$R$7", "AY2": "SUMIFS("}.items():
+                    cell = get_cell(rows, address)
+                    if cell is None or fragment not in (cell.findtext(q("f")) or ""):
+                        raise ValueError(f"The starter is missing the monthly average formula at Settings!{address}.")
             expected = dict(STATIC[name])
             if name == "Credit Cards":
                 expected["A8"] = "Portfolio total"
