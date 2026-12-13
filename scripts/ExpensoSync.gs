@@ -962,58 +962,78 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
     }
     .category-card-header h2 { grid-column: 2; }
     #categoryCardBadge { justify-self: end; text-align: right; }
-    .full-payment-option { position: relative; display: block; cursor: pointer; }
-    .full-payment-option input {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      clip-path: inset(50%);
-      overflow: hidden;
+    .bill-card-picker {
+      display: grid;
+      gap: 12px;
+      padding: 12px;
+      border: 1px solid #4c3c64;
+      border-radius: 14px;
+      background: #21182f;
     }
-    .full-payment-surface {
+    .bill-card-picker h2 {
+      margin: 0;
+      color: #eee7fa;
+      font-size: 13px;
+      font-weight: 800;
+      text-align: center;
+    }
+    .bill-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 340px) { .bill-card-grid { grid-template-columns: minmax(0, 1fr); } }
+    .bill-card-choice {
       display: flex;
-      min-height: 48px;
+      min-width: 0;
+      min-height: 52px;
       align-items: center;
-      gap: 0.65rem;
-      padding: 0.65rem 0.75rem;
-      border: 1px solid #344457;
-      border-radius: 0.75rem;
-      background: #121d2e;
-      color: #e2e8f0;
+      gap: 8px;
+      padding: 8px 9px;
+      border: 1px solid #504066;
+      border-radius: 11px;
+      background: #2d2240;
+      color: #e5dbf4;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.3;
+      text-align: left;
+      cursor: pointer;
       transition: background-color 150ms, border-color 150ms;
     }
-    .full-payment-box {
+    .bill-card-choice:last-child:nth-child(odd) { grid-column: 1 / -1; justify-content: center; }
+    .bill-card-choice > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+    .bill-card-choice:hover { border-color: #aa90d2; background: #392a50; }
+    .bill-card-choice[aria-pressed="true"] {
+      border-color: #63c6a1;
+      background: #193d37;
+      color: #f0fff8;
+    }
+    .bill-card-choice-icon {
       display: grid;
-      width: 1.35rem;
-      height: 1.35rem;
-      flex: none;
+      flex: 0 0 26px;
+      height: 26px;
       place-items: center;
-      border: 1px solid #7890a4;
-      border-radius: 0.4rem;
-      background: #0b1624;
+      border-radius: 8px;
+      background: #402f58;
+      color: #cfbafa;
     }
-    .full-payment-option input:checked + .full-payment-surface {
-      border-color: #38876e;
-      background: #102b29;
-      color: #e2fff3;
+    .bill-card-choice[aria-pressed="true"] .bill-card-choice-icon { background: #245046; color: #a5f0cf; }
+    .bill-payment-note {
+      display: grid;
+      justify-items: center;
+      gap: 4px;
+      margin: 0;
+      padding: 10px 8px;
+      border: 1px solid #3d7467;
+      border-radius: 11px;
+      background: #1a302f;
+      color: #d8f8ee;
+      text-align: center;
     }
-    .full-payment-option input:checked + .full-payment-surface .full-payment-box {
-      border-color: #6ee7b7;
-      background: #6ee7b7;
-    }
-    .full-payment-option input:checked + .full-payment-surface .full-payment-box::after {
-      content: '';
-      width: 0.65rem;
-      height: 0.36rem;
-      border-bottom: 2px solid #073b2d;
-      border-left: 2px solid #073b2d;
-      transform: translateY(-1px) rotate(-45deg);
-    }
-    .full-payment-option:hover .full-payment-surface { border-color: #5a9b88; }
-    .full-payment-option input:focus-visible + .full-payment-surface {
-      outline: 2px solid #6ee7b7;
-      outline-offset: 2px;
-    }
+    .bill-payment-note strong { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; }
+    .bill-payment-note .ui-icon { color: #93e2c5; }
+    .bill-payment-note > span, .bill-cycle-status, .bill-card-empty { font-size: 11px; line-height: 1.4; }
+    .bill-payment-note > span { color: #b6d9d1; }
+    .bill-cycle-status, .bill-card-empty { margin: 0; color: #c8c0da; text-align: center; }
+    .bill-cycle-status:empty { display: none; }
+    .bill-card-empty { grid-column: 1 / -1; padding: 6px; }
 
     /* Validation & Alert Animations */
     @keyframes shake {
@@ -1657,7 +1677,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
     <!-- 3. PAYMENT METHOD & SOURCE SECTION -->
     <div id="accountCard" class="glass-card rounded-2xl p-4 shadow-lg space-y-3 transition-all">
       <div class="flex items-center justify-between px-1">
-        <label class="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">Payment Method & Source</label>
+        <h2 id="paymentSourceHeading" class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Payment Method & Source</h2>
         <span id="accountCardBadge" class="text-[10px] font-bold text-rose-400/90 tracking-wide transition-all">*Required</span>
       </div>
 
@@ -1674,20 +1694,16 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         <button type="button" id="retryPaymentOptions" class="hidden min-h-9 px-3 font-bold text-emerald-300" onclick="loadTrackerSettings()">Retry</button>
       </div>
 
-      <!-- Credit Card Bill Settlement Card Picker (Visible when mode is cc_settle) -->
-      <div id="ccSettleContainer" class="hidden space-y-2 p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/30">
-        <h2 class="centered-form-copy text-xs font-bold text-slate-200">Credit card</h2>
-        <div id="ccSettleChips" class="grid grid-cols-1 gap-1.5"></div>
+      <section id="ccSettleContainer" class="hidden bill-card-picker" aria-labelledby="billCardHeading">
+        <h2 id="billCardHeading">Credit card</h2>
+        <div id="ccSettleChips" class="bill-card-grid" role="group" aria-labelledby="billCardHeading"></div>
         <input type="hidden" id="selectedSettleCC" value="">
-        <label class="full-payment-option">
-          <input id="confirmFullBill" type="checkbox" checked onchange="applyBillAmountMode()">
-          <span class="full-payment-surface text-sm font-semibold">
-            <span class="full-payment-box" aria-hidden="true"></span>
-            <span>Pay full statement balance</span>
-          </span>
-        </label>
-        <p id="billCycleStatus" role="status" class="centered-form-copy text-xs text-emerald-200"></p>
-      </div>
+        <p class="bill-payment-note">
+          <strong>${uiIcon_("check", "ui-icon-sm")}<span>Full statement balance</span></strong>
+          <span>Uses the unpaid balance through the statement date.</span>
+        </p>
+        <p id="billCycleStatus" class="bill-cycle-status" role="status"></p>
+      </section>
 
       <!-- Bank and card account selection -->
       <div id="bankAccountsContainer" class="hidden space-y-2">
@@ -2690,7 +2706,8 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       document.getElementById('purchasePaymentModes').classList.toggle('hidden', isBill);
       document.getElementById('dateHeading').textContent = isBill ? 'PAYMENT DATE' : 'TRANSACTION DATE';
       document.getElementById('amountHeading').textContent = isBill ? 'CARD PAYMENT AMOUNT' : 'EXPENSE AMOUNT';
-      document.getElementById('amountHelp').textContent = isBill ? 'Choose a card to load its tracked balance' : 'Enter the purchase amount';
+      document.getElementById('paymentSourceHeading').textContent = isBill ? 'Card & Payment Source' : 'Payment Method & Source';
+      if (!isBill) document.getElementById('amountHelp').textContent = 'Enter the purchase amount';
       document.getElementById('expenseModeBtn').setAttribute('aria-pressed', String(!isBill));
       document.getElementById('modeCCSettleBtn').setAttribute('aria-pressed', String(isBill));
       if (!document.getElementById('submitBtn').disabled) updateSubmitButton(isBill);
@@ -2717,7 +2734,6 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       if (!isBill) lastPurchaseMode = mode;
       if (wasBill !== isBill) {
         amount.value = '';
-        document.getElementById('confirmFullBill').checked = true;
         billQuote = null;
         billQuoteVersion++;
         customStatementDate = false;
@@ -2749,7 +2765,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         document.getElementById('selectedSettleCC').value = card;
         renderCCSettleChips();
         if (!wasBill || !card) refreshBillQuote();
-        else applyBillAmountMode();
+        else showBillAmount();
       } else {
         amount.readOnly = false;
         amount.classList.remove('opacity-75', 'cursor-not-allowed');
@@ -2766,39 +2782,29 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
     }
 
     function renderCCSettleChips() {
-      var container = document.getElementById('ccSettleChips');
-      if (!container) return;
-      var cards = Object.keys(cardsMetadata).filter(name => paymentAccounts.includes(name));
-      if (cards.length === 0) {
+      const container = document.getElementById('ccSettleChips');
+      const cards = Object.keys(cardsMetadata).filter(name => paymentAccounts.includes(name));
+      if (!cards.length) {
         container.innerHTML = accountLoadState === 'ready'
-          ? '<div class="text-xs text-slate-400 italic py-1">No credit cards configured.</div>' : '';
+          ? '<p class="bill-card-empty">No credit cards configured.</p>' : '';
         return;
       }
-      var selected = document.getElementById('selectedSettleCC').value;
-      container.innerHTML = cards.map(function(cardName) {
-        var isSel = cardName === selected;
-        var cls = 'chip-btn account-chip min-w-0 py-2 px-3 rounded-xl text-xs font-semibold text-left flex items-center gap-2 ' +
-          (isSel ? 'chip-selected' : 'text-slate-300');
-        return '<button type="button" data-card="' + escapeHtml(cardName) + '" aria-pressed="' + isSel +
-          '" onclick="selectSettleCC(this.dataset.card)" class="' + cls + '">' + uiIcon('card') +
-          '<span class="min-w-0 break-words">' + escapeHtml(displayOptionName(cardName)) + '</span></button>';
+      const selected = document.getElementById('selectedSettleCC').value;
+      container.innerHTML = cards.map(card => {
+        return '<button type="button" class="bill-card-choice" data-card="' + escapeHtml(card) +
+          '" aria-pressed="' + (card === selected) + '" onclick="selectSettleCC(this.dataset.card)">' +
+          '<span class="bill-card-choice-icon">' + uiIcon('card') + '</span>' +
+          '<span>' + escapeHtml(displayOptionName(card)) + '</span></button>';
       }).join('');
     }
 
-    function applyBillAmountMode() {
-      if (document.getElementById('selectedPaymentMode').value !== 'cc_settle') return;
-      const full = document.getElementById('confirmFullBill').checked;
+    function showBillAmount() {
       const amount = document.getElementById('amount');
-      amount.readOnly = full;
-      amount.classList.toggle('opacity-75', full);
-      amount.classList.toggle('cursor-not-allowed', full);
-      if (full) amount.value = billQuote && billQuote.amount > 0 ? billQuote.amount.toFixed(2) : '';
-      let help = 'Enter the amount you paid';
-      if (full) {
-        help = document.getElementById('selectedSettleCC').value ?
-          'Tracked balance through the statement cutoff' : 'Choose a card to load its balance';
-      }
-      document.getElementById('amountHelp').textContent = help;
+      amount.readOnly = true;
+      amount.classList.add('opacity-75', 'cursor-not-allowed');
+      amount.value = billQuote?.amount > 0 ? billQuote.amount.toFixed(2) : '';
+      document.getElementById('amountHelp').textContent = document.getElementById('selectedSettleCC').value
+        ? 'Filled from the tracked statement balance' : 'Choose a card to load its balance';
     }
 
     function refreshBillQuote() {
@@ -2809,7 +2815,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       const statementThrough = formatIso(statementCalendar.date);
       const version = ++billQuoteVersion;
       billQuote = null;
-      applyBillAmountMode();
+      showBillAmount();
       if (!card || !date) {
         status.textContent = '';
         return;
@@ -2823,10 +2829,10 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
         }
         billQuote = { amount: Number(result.amount), card, date, statementThrough: result.statementThrough };
         status.textContent = billQuote.amount > 0 ?
-          'Due cycle ' + result.cycle + ' · Remaining: ' + (window.expensoCurrency || '₹') +
+          'Due cycle ' + result.cycle + ' · Statement balance: ' + (window.expensoCurrency || '₹') +
             billQuote.amount.toLocaleString(window.expensoLocale || 'en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2}) :
           'No tracked balance through this statement cutoff.';
-        applyBillAmountMode();
+        showBillAmount();
       }).withFailureHandler(function() {
         if (version === billQuoteVersion) status.textContent = 'Could not load the balance. Select the card again.';
       }).getCardSettlementQuote({ card, date, statementThrough });
@@ -2835,9 +2841,9 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
     function selectSettleCC(cardName) {
       lastCCSettleCard = cardName;
       document.getElementById('selectedSettleCC').value = cardName;
-      document.getElementById('confirmFullBill').checked = true;
-      document.getElementById('amount').value = '';
-      renderCCSettleChips();
+      for (const button of document.querySelectorAll('#ccSettleChips [data-card]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.card === cardName));
+      }
       refreshBillQuote();
       if (navigator.vibrate) navigator.vibrate(10);
     }
@@ -2893,48 +2899,52 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       e.preventDefault();
       if (document.getElementById('submitBtn').disabled) return;
 
-      // 1. Validate Amount
-      var amount = document.getElementById('amount').value;
-      if (!amount || isNaN(amount) || parseFloat(amount) <= 0) {
+      const mode = document.getElementById('selectedPaymentMode').value;
+      const isBill = mode === 'cc_settle';
+      const date = document.getElementById('txDate').value;
+      const card = isBill ? document.getElementById('selectedSettleCC').value : '';
+      const statementThrough = isBill ? formatIso(statementCalendar.date) : '';
+      let amount = document.getElementById('amount').value;
+
+      if (isBill) {
+        if (!card) {
+          highlightError('accountCard', 'Select a card', 'Choose the credit card you paid.', 'CARD REQUIRED');
+          return;
+        }
+        if (!billQuote || billQuote.card !== card || billQuote.date !== date || billQuote.statementThrough !== statementThrough) {
+          highlightError('accountCard', 'Balance required', 'Load the statement balance before recording the payment.', 'BALANCE REQUIRED');
+          return;
+        }
+        if (!(billQuote.amount > 0)) {
+          highlightError('accountCard', 'No balance to pay', 'There are no unpaid purchases through this statement date.', 'NO BALANCE');
+          return;
+        }
+        amount = billQuote.amount.toFixed(2);
+      } else if (!amount || isNaN(amount) || parseFloat(amount) <= 0) {
         highlightError('amountCard', 'Enter Valid Amount', 'Enter an amount greater than zero.', 'AMOUNT REQUIRED');
         return;
       }
 
-      // 2. Validate Payment Option & Account
-      var account = document.getElementById('selectedAccount').value;
-      var mode = document.getElementById('selectedPaymentMode').value;
-      const isBill = mode === 'cc_settle';
+      const account = document.getElementById('selectedAccount').value;
       if (!availableAccounts(mode).includes(account)) {
         const label = isBill ? 'bank' : mode === 'cash' ? 'cash account' : mode === 'credit' ? 'credit account' : 'debit account';
         highlightError('accountCard', 'Select a ' + label, 'Choose an available payment account.', 'ACCOUNT REQUIRED');
         return;
       }
 
-      // 3. Validate Category
-      var category = document.getElementById('selectedCategory').value;
+      const category = document.getElementById('selectedCategory').value;
       if (!isBill && (!category || category.trim() === '')) {
         highlightError('categoryCard', 'Select Spending Category', 'Choose a category configured in your tracker.', 'CATEGORY REQUIRED');
         return;
       }
 
-      // 4. Validate Date
-      var date = document.getElementById('txDate').value;
       if (!date || date.trim() === '') {
-        highlightError('dateCard', 'Select Transaction Date', 'Choose the date this expense was incurred.', 'DATE REQUIRED');
-        return;
-      }
-
-      const card = isBill ? document.getElementById('selectedSettleCC').value : '';
-      const confirmedFull = isBill && document.getElementById('confirmFullBill').checked;
-      const statementThrough = isBill ? formatIso(statementCalendar.date) : '';
-      if (isBill && (!card || !billQuote || billQuote.card !== card || billQuote.date !== date ||
-          billQuote.statementThrough !== statementThrough)) {
-        highlightError('accountCard', 'Select a card', 'Wait for the balance to load before recording the payment.', 'BALANCE REQUIRED');
+        highlightError('dateCard', 'Select a date', isBill ? 'Choose the payment date.' : 'Choose the date this expense was incurred.', 'DATE REQUIRED');
         return;
       }
       const description = isBill ? '' : document.getElementById('description').value;
       const spendingFor = mode === 'credit' ? document.getElementById('spendingFor').value : '${PERSONAL}';
-      const fingerprint = JSON.stringify([amount, account, category, date, card, statementThrough, confirmedFull, description, spendingFor]);
+      const fingerprint = JSON.stringify([amount, account, category, date, card, statementThrough, isBill, description, spendingFor]);
       if (window.expensoPending?.fingerprint !== fingerprint) {
         window.expensoPending = { fingerprint, id: globalThis.crypto?.randomUUID?.() ||
           Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) };
@@ -2942,7 +2952,7 @@ function getFintechAppHtml_(iconUrl = DEFAULT_EXPENSO_ICON_URL, startup = null) 
       var payload = {
         id: window.expensoPending.id,
         card: card,
-        confirmedFull: confirmedFull,
+        confirmedFull: isBill,
         amount: amount,
         statementThrough,
         account: account,
