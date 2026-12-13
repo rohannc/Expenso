@@ -18,7 +18,7 @@ For the phone app, convert the workbook to Google Sheets, bind the Apps Script t
 
 | Tab | Purpose |
 | --- | --- |
-| **Dashboard** | View one month’s personal spending, budget, and activity. Enter a full month and year in `G4`. A month with no personal purchases shows the configured categories at ₹0.00 and **No Account Activity**. |
+| **Dashboard** | View one month’s personal spending, budget, and activity. Enter a full month and year in `G4`. **Monthly Average vs Budget** compares each category’s completed-month average with its current budget. |
 | **All Expenses** | The source of truth for purchases. The **Spending For** dropdown sets or corrects who a credit purchase was for. |
 | **Credit Transactions** | Shows all card purchases, who they were for, the amounts paid and outstanding, and the banks that paid each purchase. Unpaid purchases show **Not Paid Yet**. |
 | **Credit Cards** | Available credit, personal and others’ outstanding amounts, a colour-coded utilization bar, and the next planned payment date. |
@@ -34,6 +34,7 @@ For the phone app, convert the workbook to Google Sheets, bind the Apps Script t
 - **Available Limit** shows the credit left on each card. Its colour follows utilization. Green is up to 15% used, amber is over 15% through 30%, and red is over 30%.
 - Open **Add** to add a **Credit Card** or **Bank Account**, update an existing account, or remove it from future selections while retaining its history.
 - **Next Bill Payment Date** is a planning date calculated from the card’s due day and payment strategy. Actual payments are recorded in **Card Bill Payments**.
+- Add categories and edit monthly budgets in **Settings**. The app loads its category choices from that table. **Monthly Average vs Budget** uses personal purchases from the tracking start month through the last completed month, including months with zero spending in a category.
 
 ## Repository
 
@@ -43,6 +44,7 @@ For the phone app, convert the workbook to Google Sheets, bind the Apps Script t
 | [scripts/setup_tracker.py](scripts/setup_tracker.py) and [scripts/setup_wizard.html](scripts/setup_wizard.html) | Local setup server, four-step wizard, and JSON command. |
 | [scripts/tracker_workbook.py](scripts/tracker_workbook.py) and [scripts/build_starter.py](scripts/build_starter.py) | Validate setup inputs, fill a fresh copy, build the clean starter, and audit its package. |
 | [scripts/ExpensoSync.gs](scripts/ExpensoSync.gs) | Single-file Apps Script deployment. It renders the mobile app, loads payment accounts, writes purchases and bill payments, and rebuilds the credit purchase view. |
+| [scripts/build_styles.cjs](scripts/build_styles.cjs) | Regenerates the app’s bundled Tailwind CSS. |
 | [scripts/build_preview.cjs](scripts/build_preview.cjs) | Builds `.preview/expenso.html` from the deployable script with the same startup flow. |
 | [scripts/preview_settings.json](scripts/preview_settings.json) | Fictional accounts and categories for the local preview. |
 | [tests/test_tracker_setup.py](tests/test_tracker_setup.py) and [tests/test_card_bills.cjs](tests/test_card_bills.cjs) | Tests for starter safety, workbook generation, logging, bill payments, and account management. |
@@ -62,3 +64,13 @@ node tests/test_card_bills.cjs
 ```
 
 Open `.preview/expenso.html` after building the preview. Demo purchases, payments, and account changes reset on reload. The automated checks cover starter safety, workbook generation, payment-option startup, and the purchase-to-payment workflow. [Live deployment checklist](SETUP_GUIDE.md#4-verify-the-workflow-on-the-test-copy)
+
+### Rebuild app styles
+
+When changing Tailwind classes in the app, regenerate the stylesheet inside `ExpensoSync.gs`. The checked-in script already includes the CSS needed for deployment and the local preview.
+
+```sh
+npm install --prefix .preview/tailwind --no-save --no-package-lock tailwindcss@3.4.17
+node scripts/build_styles.cjs
+node scripts/build_preview.cjs
+```

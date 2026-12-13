@@ -40,13 +40,17 @@ Open the deployed `/exec` URL from **Manage deployments** after publishing a new
 
 ## 4. Verify the workflow on the test copy
 
-1. Open the deployed app and check Cash, Debit, and Credit against **Settings**. Open **Dashboard** and **Trends**. Try an empty month in **Dashboard!G4** using a full month name and year. The category list should show ₹0.00 for every configured category. In **Trends!A4**, enter a four-digit year and check both charts and the **Total Spending** row.
+1. Open the deployed app and check Cash, Debit, Credit, and the spending categories against **Settings**. Try an empty month in **Dashboard!G4**. The monthly category list should show ₹0.00 for every configured category. Check the date range and category budgets in **Monthly Average vs Budget** above the expense list. In **Trends!A4**, enter a four-digit year and check both charts and the **Total Spending** row.
 2. Select the month and year you’re testing and use a test card with zero outstanding. Log two purchases on that card, one for ₹3,000 marked **Personal** and one for ₹2,000 marked **For Someone Else**. Check that ledger spending increases by ₹3,000, **Credit Transactions** shows both purchases, and **Credit Cards** shows ₹5,000 outstanding. Change the second purchase’s **Spending For** in **All Expenses** and check that its linked classification changes too. Switch it back before testing the payment.
 3. In **Record**, select the card and the bank. **Payment Date** and **Statement Through** start at today. **Statement Through** follows the payment date until you choose an earlier cutoff. The app fills in the full balance from unpaid purchases through that cutoff.
 4. Save the quoted ₹5,000 full payment. Confirm the entry in **Card Bill Payments**, the reduced balance in **Credit Cards**, and the bank on both rows in **Credit Transactions**. Purchases after the cutoff stay outstanding, and personal spending stays at the amount shown before the payment.
 5. Open **Add** and check the **Add**, **Update**, and **Delete** tabs. Add offers **Credit Card** and **Bank Account**. Delete removes an account from future choices and retains its history. Pay off a credit card before removing it.
 
 If an older deployment left a row in **Credit Cards** after a failed add, retry **Add** with the same card name and details. The app reuses the row, applies the table’s currency, percentage, and date formats, and adds the account to **Settings**. If the card is already listed in the app, open **Update** and save its details to reapply the formatting.
+
+### Monthly Average vs Budget
+
+**Monthly Average vs Budget** starts at **Settings → Preferences → Tracking Start Month**. The setup wizard and JSON setup fill this from the start month you choose. The Dashboard adds each category’s personal spending through the last completed month and divides it by the number of completed months. A month with zero spending for a category counts in the average. The report updates when the sheet recalculates, with no scheduled trigger.
 
 ## 5. Card dates, balances, and formats
 
