@@ -24,6 +24,15 @@ SHEETS = {
 }
 STRATEGIES = {"single_payment": "Single Due-Date Payment", "two_part": "Two-Part Payment"}
 PERSONAL_SPEND_CRITERION = ',\'All Expenses\'!$I:$I,"<>For Someone Else"'
+AVERAGE_DATE_FORMULA = "TODAY()"
+CURRENT_MONTH_FORMULA = "DATE(YEAR($R$33),MONTH($R$33),1)"
+AVERAGE_MONTH_COUNT_FORMULA = "IF($R$33<$R$27,0,12*(YEAR($J$17)-YEAR($R$27))+MONTH($J$17)-MONTH($R$27)+1)"
+AVERAGE_END_CRITERION = '"<"&($R$33+1)'
+AVERAGE_NOT_STARTED = "Tracking starts later"
+AVERAGE_MONTHS_LABEL = "Months Included In Average"
+AVERAGE_DATE_LABEL = "Average As Of Date"
+TOTAL_BUDGET_LEFT_LABEL = "Total Budget Left"
+BUDGET_LEFT_DISPLAY_FORMAT = "₹#,##0.00"
 CASH = "💵 Cash"
 MAX_CATEGORIES = 2995
 MAX_ACCOUNTS = 14995
@@ -233,6 +242,102 @@ def dashboard_month(start):
 
 def excel_day(value):
     return (value - date(1899, 12, 30)).days
+
+
+def configure_live_average(dashboard, settings):
+    """Keep the comparison current with the workbook's local date."""
+    rows = indexed_rows(settings)
+    set_cell(rows, "R33", formula=AVERAGE_DATE_FORMULA, style=get_cell(rows, "R27").get("s"))
+    set_cell(rows, "J17", formula=CURRENT_MONTH_FORMULA)
+    set_cell(rows, "R28", formula=AVERAGE_MONTH_COUNT_FORMULA)
+    set_cell(rows, "S28", AVERAGE_MONTHS_LABEL)
+    set_cell(rows, "S33", AVERAGE_DATE_LABEL, style=get_cell(rows, "S28").get("s"))
+    for cell in settings.iter(q("c")):
+        if cell.get("r").startswith("AY") and (formula := cell.find(q("f"))) is not None:
+            formula.text = formula.text.replace('"<"&$J$17', AVERAGE_END_CRITERION)
+
+    replacements = (
+        ('"No completed months"', f'"{AVERAGE_NOT_STARTED}"'),
+        ('TEXT(EDATE(Settings!$J$17,-1),"mmmm yyyy")', 'TEXT(Settings!$R$33,"dd mmm yyyy")'),
+        ('&" Completed Month"&IF(Settings!$R$28=1,"","s")', '&" Month"&IF(Settings!$R$28=1,"","s")&" Included"'),
+    )
+    for formula in dashboard.iter():
+        if formula.tag in (q("f"), q("formula")) and formula.text:
+            for before, after in replacements:
+                formula.text = formula.text.replace(before, after)
+
+
+def configure_budget_left(dashboard, styles):
+    """Extend the average table and its chart within the existing dashboard columns."""
+    rows = indexed_rows(dashboard)
+    first = next(number for number, row in rows.items() if any(
+        label in (row.findtext(f'{q("c")}[@r="I{number}"]/{q("f")}') or "")
+        for label in ("Avg. Left", TOTAL_BUDGET_LEFT_LABEL)
+    ))
+    if TOTAL_BUDGET_LEFT_LABEL in get_cell(rows, f"I{first}").findtext(q("f")):
+        return
+
+    currency = get_cell(rows, f"I{first}").get("s")
+    formats = styles.find(q("cellXfs"))
+    mixed_style = deepcopy(formats[int(get_cell(rows, f"H{first}").get("s"))])
+    mixed_style.set("numFmtId", formats[int(currency)].get("numFmtId"))
+    mixed_style.set("applyNumberFormat", "1")
+    chart_bars_and_currency = str(len(formats))
+    formats.append(mixed_style)
+    chart_average_style = deepcopy(formats[int(get_cell(rows, f"K{first}").get("s"))])
+    chart_average_style.find(q("alignment")).set("horizontal", "right")
+    chart_average_style.set("applyAlignment", "1")
+    right_aligned = str(len(formats))
+    formats.append(chart_average_style)
+    formats.set("count", str(len(formats)))
+
+    for number in range(first, max(rows) + 1):
+        h, i, k, l = (get_cell(rows, f"{col}{number}") for col in "HIKL")
+        left = i.find(q("f"))
+        role, index = re.search(r"(Settings!\$AV\d+).*?(Settings!\$AW\d+)", left.text).groups()
+        visible = f"AND({index}<=Settings!$R$26,Settings!$R$28>0)"
+        table_row = f"Settings!$R$29+2+{index}"
+        average = f"INDEX(Settings!$AB$2:$AB$3001,{index})-INDEX(Settings!$AY$2:$AY$3001,{index})"
+        # The unrounded monthly remainder times the month count equals budget less actual spending.
+        total = "ROUND(INDEX($H:$H,ROW())*Settings!$R$28,2)"
+        h_formula = h.find(q("f"))
+        chart_start = f'IF({role}=10,"Average Spend"'
+        h_formula.text = h_formula.text.replace(
+            chart_start, f'IF({role}=7,"Avg. Left",IF({role}=8,IF({visible},{average},""),{chart_start}', 1
+        ) + "))"
+        h.set("s", chart_bars_and_currency)
+        left.text = left.text.replace(f'"Avg. Left",IF({role}=8,IF({visible},{average},"")',
+                                     f'"{TOTAL_BUDGET_LEFT_LABEL}",IF({role}=8,IF({visible},{total},"")', 1)
+        k_formula = k.find(q("f"))
+        # Keep the account purchase counts in this column numeric with their existing format.
+        k_formula.text = k_formula.text.removesuffix('"")') + (
+            f'IF({role}=10,"Avg. Left",IF(AND({role}=11,{visible}),'
+            f'TEXT(INDEX($H:$H,{table_row}),"{BUDGET_LEFT_DISPLAY_FORMAT}"),"")))'
+        )
+        k.set("s", right_aligned)
+        l.set("s", currency)
+        ET.SubElement(l, q("f"), {"t": "array", "ref": l.get("r")}).text = (
+            f'IF({role}=10,"{TOTAL_BUDGET_LEFT_LABEL}",IF(AND({role}=11,{visible}),'
+            f'INDEX($I:$I,{table_row}),""))'
+        )
+
+    for col in dashboard.find(q("cols")):
+        if col.get("min") in {"9", "12"}:
+            col.set("width", "17")
+    rules = dashboard.findall(q("conditionalFormatting"))
+    last = max(rows)
+    overspend = next(entry[0] for entry in rules if entry.get("sqref") == f"I{first}:I{last}")
+    priority = max(int(rule.get("priority")) for entry in rules for rule in entry) + 1
+    position = list(dashboard).index(rules[-1]) + 1
+    for offset, (area, expression) in enumerate((
+        (f"H{first}:H{last}", f"AND(COUNT($C{first},$D{first},$H{first})=3,$H{first}<0)"),
+        (f"K{first}:L{last}", f"AND(COUNT($L{first})=1,$L{first}<0)"),
+    )):
+        entry = ET.Element(q("conditionalFormatting"), {"sqref": area})
+        rule = ET.SubElement(entry, q("cfRule"), {"type": "expression", "dxfId": overspend.get("dxfId"),
+                                                  "priority": str(priority + offset)})
+        ET.SubElement(rule, q("formula")).text = expression
+        dashboard.insert(position + offset, entry)
 
 
 def trend_categories(sheet, count, *, labels=()):

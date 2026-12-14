@@ -76,11 +76,37 @@ class SetupTests(unittest.TestCase):
                 def setting_formula(address):
                     return settings.find(f'.//{q("c")}[@r="{address}"]/{q("f")}')
                 self.assertIn("$J$18", setting_formula("R27").text)
+                self.assertEqual(value(settings, "J18"), "45323")
+                self.assertEqual(setting_formula("R33").text, "TODAY()")
+                self.assertIn("$R$33", setting_formula("J17").text)
+                self.assertTrue(setting_formula("R28").text.endswith("MONTH($R$27)+1)"))
                 self.assertEqual(setting_formula("R29").text, f"{30 + offset}+$R$7")
                 self.assertEqual(setting_formula("R8").text, "$R$31+$R$30+4")
                 self.assertEqual(setting_formula("AV2").get("ref"), f"AV2:AV{report_last - 26 - offset}")
                 self.assertIn(f"ROW()+{24 + offset}", setting_formula("AW2").text)
-                self.assertIn('"<>For Someone Else"', setting_formula("AY2").text)
+                for address in ("AY2", "AY3001"):
+                    formula = setting_formula(address).text
+                    self.assertIn('"<>For Someone Else"', formula)
+                    self.assertIn('"<"&($R$33+1)', formula)
+                for column, fragment in {"C": 'TEXT(Settings!$R$33,"dd mmm yyyy")',
+                                         "H": '&" Included"'}.items():
+                    formula = sheets["Dashboard"].find(f'.//{q("c")}[@r="{column}{28 + offset}"]/{q("f")}').text
+                    self.assertIn(fragment, formula)
+                for column, fragments in {
+                    "H": ('"Avg. Left"', 'INDEX(Settings!$AB$2:$AB$3001'),
+                    "I": ('"Total Budget Left"', 'ROUND(INDEX($H:$H,ROW())*Settings!$R$28,2)'),
+                    "K": ('"Avg. Left"', 'TEXT(INDEX($H:$H,'),
+                    "L": ('"Total Budget Left"', 'INDEX($I:$I,Settings!$R$29+2+'),
+                }.items():
+                    address = f"{column}{28 + offset}"
+                    formula = sheets["Dashboard"].find(f'.//{q("c")}[@r="{address}"]/{q("f")}').text
+                    for fragment in fragments:
+                        self.assertIn(fragment, formula, address)
+                total_rule = sheets["Dashboard"].find(
+                    f'{q("conditionalFormatting")}[@sqref="K{28 + offset}:L{report_last}"]'
+                )
+                self.assertEqual(total_rule[0].findtext(q("formula")),
+                                 f"AND(COUNT($L{28 + offset})=1,$L{28 + offset}<0)")
                 styles = ET.fromstring(workbook.read("xl/styles.xml"))
                 formats = {item.get("numFmtId"): item.get("formatCode") for item in styles.find(q("numFmts"))}
                 cell_styles = styles.find(q("cellXfs"))
@@ -92,7 +118,7 @@ class SetupTests(unittest.TestCase):
                     "Credit Transactions": {"A6": date, "E6": amount, "F6": amount, "G6": amount},
                     "Credit Cards": {"B6": amount, "G6": amount, "K6": date},
                     "Card Bill Payments": {"C6": date, "D6": date, "E6": amount, "H6": timestamp},
-                    "Dashboard": {"A7": amount, f"B{28 + max(0, count - 12)}": amount},
+                    "Dashboard": {"A7": amount, **{f"{col}{28 + offset}": amount for col in "BHIL"}},
                     "Trends": {"G25": amount, "B42": amount},
                     "Settings": {"B7": amount, "J10": amount},
                 }

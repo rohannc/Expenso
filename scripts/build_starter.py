@@ -9,7 +9,10 @@ from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 from tracker_workbook import (
-    CASH, SHEETS, STARTER, archive, expand_dashboard, get_cell, indexed_rows,
+    AVERAGE_DATE_FORMULA, AVERAGE_DATE_LABEL, AVERAGE_END_CRITERION, AVERAGE_MONTH_COUNT_FORMULA,
+    AVERAGE_MONTHS_LABEL, AVERAGE_NOT_STARTED, BUDGET_LEFT_DISPLAY_FORMAT, CASH, CURRENT_MONTH_FORMULA,
+    SHEETS, STARTER, TOTAL_BUDGET_LEFT_LABEL, archive, configure_budget_left, configure_live_average,
+    expand_dashboard, get_cell, indexed_rows,
     move_row, part, q, resize_table, set_cell, split_address, trend_categories, write_cell,
 )
 
@@ -48,9 +51,10 @@ STATIC = {
              "Current Month Code", "Current Month Name", "Tracking Mode", "Tracker Time Zone", "Current Month", "Tracking Start Month"), 7)},
         **{f"R{row}": name for row, name in enumerate(month_name[1:], 12)},
         "S27": "Category Average Start",
-        "S28": "Completed Months In Average", "S29": "Monthly Average Title Row",
+        "S28": AVERAGE_MONTHS_LABEL, "S29": "Monthly Average Title Row",
         "S30": "Category Comparison Rows", "S31": "Budget Comparison Chart Row",
         "S32": "Budget And Average Chart Scale",
+        "S33": AVERAGE_DATE_LABEL,
         "AY1": "Average Monthly Spend",
         "J7": "INR (₹)", "J8": "₹", "J9": "Indian", "J10": 123456.78, "J11": "en-IN",
         "J15": "Pure Expense Tracking", "J16": "Asia/Kolkata", "F7": CASH, "G7": "Wallet",
@@ -81,7 +85,8 @@ FORMULA_STRINGS = {
     "No entries", "No expenses recorded", "No expenses recorded for ", "No spends", "Optimal (≤15%)",
     "Monthly Average vs Budget", "Budget vs Average Spend", "Monthly Budget", "Avg. Spend", "Avg. Left",
     "Budget Used", "Average Spend", "From ", "Through ", " Completed Month", "s", "−",
-    "No categories configured", "No completed months",
+    TOTAL_BUDGET_LEFT_LABEL, BUDGET_LEFT_DISPLAY_FORMAT,
+    "No categories configured", "No completed months", AVERAGE_NOT_STARTED, "dd mmm yyyy", " Month", " Included",
     "Other Accounts (", "Other Categories (", "Paid", "Partial", "Payment Account", "Select A Reporting Month",
     "The selected month exceeds the prepared Dashboard rows. Full records are in All Expenses.",
     "Two-Part Payment", "Unspecified", "mmm", "mmmm yyyy", "yyyy-mm", "<>For Someone Else", "For Someone Else",
@@ -180,7 +185,10 @@ def strip_package(parts):
     for node in list(names):
         if node.get("name") not in {"DashboardExpenseCount", "DashboardCategoryCount", "DashboardExpenseStart", "DashboardAccountCount"}:
             names.remove(node)
-    book.find(q("calcPr")).attrib.update(calcMode="auto", fullCalcOnLoad="1", forceFullCalc="1")
+    book.find(q("calcPr")).attrib.update(
+        calcMode="autoNoTable", fullCalcOnLoad="1", forceFullCalc="1",
+        iterate="1", iterateCount="100", iterateDelta="0.001",
+    )
     parts["xl/workbook.xml"] = book
     for path in ("xl/charts/chart1.xml", "xl/charts/chart2.xml"):
         chart = ET.fromstring(parts[path])
@@ -222,6 +230,9 @@ def build_starter(design):
     set_cell(settings_rows, "R2", formula=f)
     set_cell(settings_rows, "J18", style=53)
     set_cell(settings_rows, "R27", formula='IF($J$18="",$J$17,$J$18)')
+    configure_live_average(dashboard, settings)
+    parts["xl/styles.xml"] = ET.fromstring(parts["xl/styles.xml"])
+    configure_budget_left(dashboard, parts["xl/styles.xml"])
     dashboard_rows = indexed_rows(dashboard)
     set_cell(dashboard_rows, "G4", formula="Settings!$J$14")
     message = get_cell(dashboard_rows, "A3").findtext(q("f"))
@@ -246,12 +257,26 @@ def verify_starter(path):
             raise ValueError("Unexpected starter tab order.")
         for name in SHEETS:
             sheet = ET.fromstring(workbook.read(part(name)))
+            if name == "Dashboard":
+                rows = indexed_rows(sheet)
+                for address in ("I28", "L28"):
+                    cell = get_cell(rows, address)
+                    if cell is None or TOTAL_BUDGET_LEFT_LABEL not in (cell.findtext(q("f")) or ""):
+                        raise ValueError(f"The starter is missing Total Budget Left at Dashboard!{address}.")
             if name == "Settings":
                 rows = indexed_rows(sheet)
-                for address, fragment in {"R27": "$J$18", "R28": "$J$17", "R29": "$R$7", "AY2": "SUMIFS("}.items():
+                for address, fragment in {
+                    "R27": "$J$18", "R29": "$R$7", "AY2": AVERAGE_END_CRITERION, "AY3001": AVERAGE_END_CRITERION,
+                }.items():
                     cell = get_cell(rows, address)
                     if cell is None or fragment not in (cell.findtext(q("f")) or ""):
                         raise ValueError(f"The starter is missing the monthly average formula at Settings!{address}.")
+                for address, formula in {
+                    "J17": CURRENT_MONTH_FORMULA, "R28": AVERAGE_MONTH_COUNT_FORMULA, "R33": AVERAGE_DATE_FORMULA,
+                }.items():
+                    cell = get_cell(rows, address)
+                    if cell is None or cell.findtext(q("f")) != formula:
+                        raise ValueError(f"The starter is missing the live date formula at Settings!{address}.")
             expected = dict(STATIC[name])
             if name == "Credit Cards":
                 expected["A8"] = "Portfolio total"
