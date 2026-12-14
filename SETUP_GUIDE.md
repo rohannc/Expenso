@@ -40,7 +40,7 @@ Open the deployed `/exec` URL from **Manage deployments** after publishing a new
 
 ## 4. Verify the workflow on the test copy
 
-1. Open the deployed app and check Cash, Debit, Credit, and the spending categories against **Settings**. Try an empty month in **Dashboard!G4**. The monthly category list should show ₹0.00 for every configured category. Check the date range and category budgets in **Monthly Average vs Budget** above the expense list. In **Trends!A4**, enter a four-digit year and check both charts and the **Total Spending** row.
+1. Open the deployed app and check Cash, Debit, Credit, and the spending categories against **Settings**. Try an empty month in **Dashboard!G4**. The monthly category list should show ₹0.00 for every configured category. In **Monthly Average vs Budget**, check that the cutoff shows today and the month count includes the current calendar month. In **Trends!A4**, enter a four-digit year and check both charts and the **Total Spending** row.
 2. Select the month and year you’re testing and use a test card with zero outstanding. Log two purchases on that card, one for ₹3,000 marked **Personal** and one for ₹2,000 marked **For Someone Else**. Check that ledger spending increases by ₹3,000, **Credit Transactions** shows both purchases, and **Credit Cards** shows ₹5,000 outstanding. Change the second purchase’s **Spending For** in **All Expenses** and check that its linked classification changes too. Switch it back before testing the payment.
 3. In **Record**, select the card and the bank. **Payment Date** and **Statement Through** start at today. **Statement Through** follows the payment date until you choose an earlier cutoff. The app fills in the full balance from unpaid purchases through that cutoff.
 4. Save the quoted ₹5,000 full payment. Confirm the entry in **Card Bill Payments**, the reduced balance in **Credit Cards**, and the bank on both rows in **Credit Transactions**. Purchases after the cutoff stay outstanding, and personal spending stays at the amount shown before the payment.
@@ -50,7 +50,9 @@ If an older deployment left a row in **Credit Cards** after a failed add, retry 
 
 ### Monthly Average vs Budget
 
-**Monthly Average vs Budget** starts at **Settings → Preferences → Tracking Start Month**. The setup wizard and JSON setup fill this from the start month you choose. The Dashboard adds each category’s personal spending through the last completed month and divides it by the number of completed months. A month with zero spending for a category counts in the average. The report updates when the sheet recalculates, with no scheduled trigger.
+**Monthly Average vs Budget** starts at **Settings → Preferences → Tracking Start Month**. The setup wizard and JSON setup fill this from the start month you choose. The Dashboard adds each category’s personal expenses dated through today and divides by the number of calendar months since that start, including the current month from day one. Zero-spend months count too. Changing the selected reporting month in `Dashboard!G4` leaves the average’s date range unchanged. The report updates when Excel or Google Sheets recalculates, with no scheduled trigger.
+
+**Avg. Left** is the average monthly budget remaining. **Total Budget Left** is the monthly category budget multiplied by the number of months included, minus total personal spending through today. Both appear in the comparison table and chart. The current month contributes its full budget from day one, and negative amounts show overspending across the period.
 
 ## 5. Card dates, balances, and formats
 
@@ -58,7 +60,7 @@ If an older deployment left a row in **Credit Cards** after a failed add, retry 
 - **Statement Through** is the purchase cutoff used for the payment quote and allocation. **Due Cycle** records the due month associated with the latest statement that had closed by that cutoff. **Payment Date** records when you actually paid.
 - **Next Bill Payment Date** shows the next planned date on or after today. The main payment is planned for five calendar days before the due date. **Two-Part Payment** adds an earlier date 15 days before the main one. If the configured due day falls beyond the end of a short month, the formula uses that month’s last day.
 - **Available Limit** shows the credit left after all outstanding card purchases. The amount is green at up to 15% utilization, amber above 15% through 30%, and red above 30%.
-- Editing **Spending For** updates the linked classification and reports. After changing a purchase date, amount, payment account, or an entry in **Card Bill Payments** directly, use **Expenso → Refresh Card Activity** to rebuild the credit purchase view. Use the same command when the app reports that it saved a transaction and card activity needs a refresh.
+- Editing **Spending For** updates the linked classification and reports. After changing a purchase date, amount, category, description, or payment account in **All Expenses**, use **Expenso → Refresh Card Activity** to rebuild the credit purchase view. Use the same command after editing **Card Bill Payments** directly or when the app reports that it saved a transaction and card activity needs a refresh.
 
 ## 6. Add the phone shortcut
 

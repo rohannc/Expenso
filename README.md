@@ -18,7 +18,7 @@ For the phone app, convert the workbook to Google Sheets, bind the Apps Script t
 
 | Tab | Purpose |
 | --- | --- |
-| **Dashboard** | View one month’s personal spending, budget, and activity. Enter a full month and year in `G4`. **Monthly Average vs Budget** compares each category’s completed-month average with its current budget. |
+| **Dashboard** | View one month’s personal spending, budget, and activity. Enter a full month and year in `G4`. **Monthly Average vs Budget** compares each category’s spending through today with its monthly budget. |
 | **All Expenses** | The source of truth for purchases. The **Spending For** dropdown sets or corrects who a credit purchase was for. |
 | **Credit Transactions** | Shows all card purchases, who they were for, the amounts paid and outstanding, and the banks that paid each purchase. Unpaid purchases show **Not Paid Yet**. |
 | **Credit Cards** | Available credit, personal and others’ outstanding amounts, a colour-coded utilization bar, and the next planned payment date. |
@@ -34,7 +34,8 @@ For the phone app, convert the workbook to Google Sheets, bind the Apps Script t
 - **Available Limit** shows the credit left on each card. Its colour follows utilization. Green is up to 15% used, amber is over 15% through 30%, and red is over 30%.
 - Open **Add** to add a **Credit Card** or **Bank Account**, update an existing account, or remove it from future selections while retaining its history.
 - **Next Bill Payment Date** is a planning date calculated from the card’s due day and payment strategy. Actual payments are recorded in **Card Bill Payments**.
-- Add categories and edit monthly budgets in **Settings**. The app loads its category choices from that table. **Monthly Average vs Budget** uses personal purchases from the tracking start month through the last completed month, including months with zero spending in a category.
+- Add categories and edit monthly budgets in **Settings**. The app loads its category choices from that table. **Monthly Average vs Budget** divides personal spending through today by the number of calendar months since **Tracking Start Month**, including the current month from day one and months with zero spending. The workbook recalculates the report automatically.
+- **Total Budget Left** in the comparison table and chart shows each category’s monthly budget multiplied by the months included, minus its personal spending through today. A negative amount means the category is over its combined budget.
 
 ## Repository
 
