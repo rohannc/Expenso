@@ -9,6 +9,7 @@ const config = require('./preview_settings.json');
 const purchasePaymentMode = vm.runInContext('purchasePaymentMode_', context);
 const settings = {
   ...config,
+  categoriesByMonth: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, config.categories])),
   accounts: config.accounts.map(account => ({ ...account, paymentMode: purchasePaymentMode(account) }))
 };
 const renderApp = vm.runInContext('getFintechAppHtml_', context);
@@ -26,51 +27,55 @@ function runDemo(demo) {
       if (!demo.accounts.some(account => account.name === row.account && account.paymentMode === row.paymentMode)) {
         return { success: false, error: 'Choose an account for this payment type.' };
       }
-      if (row.spendingFor && row.spendingFor !== 'Personal' &&
-          (row.spendingFor !== 'For Someone Else' || row.paymentMode !== 'credit')) {
-        return { success: false, error: 'Choose who the credit purchase was for.' };
+      if (row.spendingFor && row.spendingFor !== PERSONAL && row.spendingFor !== SOMEONE_ELSE) {
+        return { success: false, error: 'Choose who the purchase was for.' };
       }
-      if (!transactions.some(item => item.id === row.id)) transactions.push(row);
-      return { success: true };
+      const category = row.spendingFor === SOMEONE_ELSE ? OTHER_CATEGORY : row.category;
+      if (!categoryChoices_(demo.categoriesByMonth, row.date, row.spendingFor).includes(category)) {
+        return { success: false, error: 'Choose a category for the selected month.' };
+      }
+      const description = formatDescription_(row.description);
+      if (!transactions.some(item => item.id === row.id)) {
+        transactions.push({ ...row, category, description, card: row.paymentMode === 'credit' ? row.account : '' });
+      }
+      return { success: true, description };
     },
-    getCardSettlementQuote({ card, date, statementThrough }) {
+    getCardSettlementQuote({ card, date }) {
       const details = demo.cards.find(item => item.name === card);
       if (!details) return { success: false, error: 'This card is unavailable. Reload the app and choose an active card.' };
-      const dateError = paymentDateError_(date, trackerDate.format(new Date()));
-      if (dateError) return { success: false, error: dateError };
-      try {
-        const { amount, statementThrough: cutoff, cycle } = statementQuote_(transactions, billPayments, details, date, statementThrough);
-        return { success: true, amount, statementThrough: cutoff, cycle };
-      } catch (error) {
-        return { success: false, error: error.message };
+      if (!validDate_(date) || date > trackerDate.format(new Date())) {
+        return { success: false, error: 'Choose a payment date on or before today.' };
       }
+      const rows = openPurchases_(transactions, card, date);
+      const fingerprint = rows.map(row => row.id + ':' + paymentCents_(row.amount)).sort().join('|');
+      return { success: true, amount: purchaseTotal_(rows) / 100, fingerprint };
     },
     logCreditCardBillPayment(row) {
       const existing = billPayments.find(item => item.id === row.id);
-      if (existing) return { success: true, status: existing.status, paidOn: existing.paidOn };
+      if (existing) return { success: true, paidOn: existing.paidOn };
       const amount = Number(row.amount);
       const quote = calls.getCardSettlementQuote(row);
       if (!paymentCents_(amount) || !quote.success ||
           !demo.accounts.some(account => account.name === row.account && account.type === 'Bank Account')) {
-        return { success: false, error: 'Check the card, bank, statement cutoff and amount.' };
+        return { success: false, error: 'Check the card, bank, date and amount.' };
       }
-      if (amount > quote.amount || (row.confirmedFull && amount !== quote.amount)) {
-        return { success: false, refreshQuote: true, error: 'Review the remaining statement balance and try again.' };
+      if (amount !== quote.amount || row.fingerprint !== quote.fingerprint) {
+        return { success: false, refreshQuote: true, error: 'Check the new full balance before recording.' };
       }
-      const status = amount === quote.amount ? 'Paid' : 'Partial';
-      billPayments.push({ ...row, amount, status, paidOn: row.date, bank: row.account });
-      return { success: true, paidOn: row.date, status };
+      for (const purchase of openPurchases_(transactions, row.card, row.date)) purchase.billId = row.id;
+      billPayments.push({ ...row, amount, paidOn: row.date, bank: row.account });
+      return { success: true, paidOn: row.date };
     },
     saveAccountSetting(change) {
       const existing = demo.accounts.find(item => item.name === change.name);
       if (change.action === 'archive') {
-        if (existing?.type === 'Credit' && cardActivity_(transactions, billPayments, change.name).remaining > 0) {
+        if (existing?.type === 'Credit Card' && openPurchases_(transactions, change.name).length) {
           throw new Error('Pay the outstanding balance before archiving this card.');
         }
         demo.accounts = demo.accounts.filter(item => item.name !== change.name);
         demo.cards = demo.cards.filter(item => item.name !== change.name);
       } else {
-        const type = change.card ? 'Credit' : change.kind || 'Bank Account';
+        const type = change.card ? 'Credit Card' : change.kind || existing?.type || 'Bank Account';
         if (change.action === 'add') {
           const account = { name: change.name, type };
           demo.accounts.push({ ...account, paymentMode: purchasePaymentMode_(account) });
@@ -97,11 +102,12 @@ function runDemo(demo) {
 }
 
 const accounting = vm.runInContext(
-  '[validDate_, paymentDateError_, paymentCents_, cardActivity_, statementDate_, statementDueCycle_, statementQuote_, isCashAccount_, purchasePaymentMode_].map(fn => fn.toString())',
+  '[validDate_, validId_, paymentCents_, openPurchases_, purchaseTotal_, formatDescription_, purchasePaymentMode_, categoryChoices_].map(fn => fn.toString())',
   context
 );
-const adapter = '(function() {\n' + accounting.join('\n') + '\n(' + runDemo.toString() + ')(' +
-  JSON.stringify(settings).replaceAll('<', '\\u003c') + ');\n})();';
+const labels = vm.runInContext('({ PERSONAL, SOMEONE_ELSE, OTHER_CATEGORY })', context);
+const adapter = '(function({ PERSONAL, SOMEONE_ELSE, OTHER_CATEGORY }) {\n' + accounting.join('\n') + '\n(' + runDemo.toString() + ')(' +
+  JSON.stringify(settings).replaceAll('<', '\\u003c') + ');\n})(' + JSON.stringify(labels) + ');';
 const preview = html.replace('</head>', () => '<script>' + adapter + '</script>\n</head>')
   .replace(/<body([^>]*)>/, (_, attrs) => '<body' + attrs + '><div style="text-align:center;padding:8px;background:#372653;color:#eee;font:600 13px system-ui">Local preview - Demo transactions reset on reload</div>');
 const previewDir = path.join(root, '.preview');

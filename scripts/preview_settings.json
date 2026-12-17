@@ -13,10 +13,10 @@
   "accounts": [
     { "name": "🏦 Main Checking Bank", "type": "Bank Account" },
     { "name": "🏦 Savings Bank", "type": "Bank Account" },
-    { "name": "💳 Rewards Plus Credit Card", "type": "Credit" },
-    { "name": "💳 Digital Pay Later Line", "type": "Credit" },
-    { "name": "💵 Cash", "type": "Wallet" },
-    { "name": "📱 Digital Wallet", "type": "Wallet" }
+    { "name": "💳 Rewards Plus Credit Card", "type": "Credit Card" },
+    { "name": "💳 Digital Pay Later Line", "type": "Credit Card" },
+    { "name": "💵 Cash", "type": "Cash" },
+    { "name": "📱 Digital Wallet", "type": "Cash" }
   ],
   "cards": [
     {

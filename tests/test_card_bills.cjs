@@ -18,27 +18,20 @@ class Sheet {
     this.valueReads = [];
     this.formats = new Map();
     this.heights = new Map();
-    this.charts = [];
-    this.chartUpdates = 0;
     this.validation = new Map();
     this.notes = new Map();
   }
   getName() { return this.name; }
-  getCharts() { return this.charts; }
-  getColumnWidth() { return 120; }
-  insertChart(chart) { this.charts.push(chart); }
-  newChart() {
-    let source;
-    let anchor;
-    return {
-      asColumnChart() { return this; }, addRange(range) { source = range; return this; },
-      setNumHeaders() { return this; }, setPosition(_row, column) { anchor = column; return this; },
-      setOption() { return this; }, build: () => dashboardChart(anchor, [source])
-    };
-  }
-  updateChart(chart) {
-    this.charts = this.charts.map(item => item.anchorColumn === chart.anchorColumn ? chart : item);
-    this.chartUpdates++;
+  getRangeList(addresses) {
+    return { setValue: value => {
+      for (const ref of addresses) {
+        this.getRange(ref).setValue(value);
+        if (this.interruptLinks) {
+          this.interruptLinks = false;
+          throw new Error('Interrupted link write');
+        }
+      }
+    } };
   }
   getLastRow() { return this.rows.findLastIndex(row => row.some(value => value !== '' && value != null)) + 1; }
   getMaxRows() { return 1000; }
@@ -86,7 +79,19 @@ class Sheet {
       getNumColumns: () => width,
       getValues: () => {
         this.valueReads.push(count * width);
-        return cells();
+        const values = cells();
+        // Simulate the ID-based formulas after a credit view rebuild.
+        if (this.name === 'Credit Card Transactions' && col === 1 && width >= 9) {
+          for (const line of values) {
+            if (!String(line[0]).startsWith('=')) continue;
+            const original = systems['All Expenses'].rows.find(item => item[8] === line[7]);
+            if (!original) continue;
+            for (const [index, field] of [0, 3, 2, 5, 1, 6].entries()) line[index] = original[field];
+            line[8] = original[9];
+            line[6] = line[8] ? systems['Credit Bill Payments'].rows.find(item => item[6] === line[8])?.[4] : 'Not Paid Yet';
+          }
+        }
+        return values;
       },
       getValue: () => cells()[0][0],
       getNextDataCell: direction => {
@@ -135,7 +140,10 @@ class Sheet {
         }
       },
       clearContent: () => range.setValues(cells().map(entries => entries.map(() => ''))),
-      createTextFinder: needle => ({ matchEntireCell() { return this; }, findNext: () => cells().flat().includes(needle) }),
+      createTextFinder: needle => ({ matchEntireCell() { return this; }, findNext: () => {
+        const index = cells().findIndex(entries => entries.includes(needle));
+        return index < 0 ? null : this.getRange(row + index, col);
+      } }),
       sort: keys => range.setValues(cells().sort((a, b) => {
         for (const key of keys) {
           const compare = Number(a[key.column - 1]) - Number(b[key.column - 1]);
@@ -160,53 +168,81 @@ class Sheet {
         return range;
       };
     }
-    range.setDataValidation = rule => {
-      if (this.validationError && col === 12) throw new Error(this.validationError);
-      this.validation.set(row + ':' + col, rule);
+    range.getDataValidations = () => cells().map((line, i) =>
+      line.map((_, j) => this.validation.get((row + i) + ':' + (col + j)) || null));
+    range.setDataValidations = rules => {
+      if (this.validationError && col === 5) throw new Error(this.validationError);
+      assert.equal(rules.length, count);
+      rules.forEach((line, i) => {
+        assert.equal(line.length, width);
+        line.forEach((rule, j) => this.validation.set((row + i) + ':' + (col + j), rule));
+      });
       return range;
     };
+    range.setDataValidation = rule => range.setDataValidations(Array.from({ length: count }, () => Array(width).fill(rule)));
     return range;
   }
 }
 
-const systems = {
-  'All Expenses': new Sheet('All Expenses', 5, ['Date', 'Amount', 'Category', 'Payment Account', 'Account Type', 'Description', 'Recorded At', 'Transaction ID', 'Spending For']),
-  'Card Bill Payments': new Sheet('Card Bill Payments', 5, ['Due Cycle', 'Credit Card', 'Statement Through', 'Paid On', 'Amount', 'Paid From', 'Status', 'Recorded At', 'Transaction ID', 'Covered Due Cycles']),
-  'Credit Cards': new Sheet('Credit Cards', 5, ['Credit Card', 'Credit Limit', 'Outstanding', 'Available Limit', 'Utilization', 'CIBIL Status', '30% Threshold', '15% Target', 'Statement Day', 'Due Day', 'Next Bill Payment Date', 'Payment Strategy', 'Personal Outstanding', 'Others Outstanding', 'Utilization Bar'], [
-    ['Personal Card', 5000, 0, 5000, 0, '', 1500, 750, 20, 10, '', 'Two-Part Payment'], [], ['Portfolio total', 5000]
-  ]),
-  'Credit Transactions': new Sheet('Credit Transactions', 5, ['Purchase Date', 'Credit Card', 'Category', 'Description', 'Purchase Amount', 'Paid Amount', 'Remaining', 'Paid Via Bank', 'Spending For', 'Transaction ID']),
-  Dashboard: new Sheet('Dashboard', 1, ['=SUM(ExpenseLedger[Amount])']),
-  Trends: new Sheet('Trends', 1, ['=SUM(ImportedMonths[Actual Spend])']),
-  Settings: new Sheet('Settings', 6, ['Category', 'Monthly Budget', '', 'Payment Account', '', 'Payment Account', 'Account Kind', '', 'Preference', 'Value'], [
-    ['Dining', 500, '', 'Personal Card', '', 'Checking', 'Bank Account', '', 'Currency Format', 'Indian'],
-    ['', '', '', '', '', 'Savings', 'Bank Account', '', 'Currency Symbol', '₹'],
-    ['', '', '', '', '', 'Cash', 'Wallet', '', 'Locale', 'en-IN'],
-    ['', '', '', '', '', 'Digital Wallet', 'Wallet', '', 'Currency Preview', 1234.5]
-  ])
-};
+// Synthetic annual tracker. No local workbook or private entries are required.
+const settings = new Sheet('Settings', 6, ['Currency Format', 'Indian', '', 'Locale', 'en-IN', '', 'Workbook Year', 2026], [
+  ['Currency Symbol', '₹', '', 'Tracker Time Zone', 'Asia/Kolkata'],
+  ['', '', '', '', '', '', 'Reporting Cutoff', 46000],
+  [], [],
+  ['Credit Cards', '', '', '', '', '', 'Bank Accounts', '', '', 'Cash & Digital Wallet'],
+  ['Credit Card', 'Credit Limit', 'Statement Day', 'Due Day', 'Payment Strategy', '', 'Account Name', 'Account Type', '', 'Account Name', 'Account Type'],
+  ['Personal Card', 5000, 20, 10, 'Two-Part Payment', '', 'Checking', 'Bank Account', '', 'Cash', 'Cash'],
+  ['', '', '', '', '', '', 'Savings', 'Bank Account', '', 'Digital Wallet', 'Cash'],
+  [], [], [], [], ['Imported Monthly Totals'], [], ['Monthly Categories & Budgets']
+]);
+const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+for (const month of months) {
+  settings.rows.push([month + ' · Category & Budget'], ['Category', 'Monthly Budget'],
+    month === 'November' ? ['Dining', 500] : month === 'December' ? ['Travel', 800] : [], [], ['Total']);
+}
+
+const ledger = new Sheet('All Expenses', 5, ['Date', 'Amount', 'Category', 'Payment Account', 'Payment Account Type',
+  'Description', 'Spending For', 'Recorded At', 'Transaction ID', 'Bill Payment ID']);
+const bills = new Sheet('Credit Bill Payments', 5, ['Due Cycle', 'Credit Card', 'Payment Date', 'Amount Paid',
+  'Paid From', 'Recorded At', 'Bill Payment ID']);
+const credit = new Sheet('Credit Card Transactions', 5, ['Purchase Date', 'Credit Card', 'Category', 'Description',
+  'Purchase Amount', 'Spending For', 'Paid Via Bank', 'Transaction ID', 'Bill Payment ID']);
+const summary = new Sheet('Credit Summary', 5, ['Credit Card', 'Credit Limit', 'Outstanding', 'Available Limit',
+  'Utilization', 'Usage Status', '30% Threshold', '15% Target', 'Next Payment Date', 'Payment Strategy', 'Personal Balance',
+  'Others’ Balance', 'Usage'], [['Personal Card', 5000], [], ['Portfolio Total', 5000]]);
+const dashboard = new Sheet('Dashboard', 1, ['Dashboard']);
+const systems = Object.fromEntries([ledger, bills, credit, summary, settings, dashboard, new Sheet('Trends', 1, ['Trends'])]
+  .map(sheet => [sheet.name, sheet]));
+
 const properties = new Map();
 const settingsCache = new Map();
 let settingsRevision = 0;
 let cacheUnavailable = false;
-const dashboard = systems.Dashboard;
 dashboard.getRange('G4').setValue('December 2026');
 dashboard.getRange('B12').setFormula('=REPT("█",4)');
 dashboard.getRange('I28').setFormula('=Settings!AH2');
 systems.Trends.getRange('A4').setValue(2026);
 systems.Settings.getRange('R15001').setFormula('=1');
 systems['All Expenses'].formats.set('6:1', { background: '#f4f1fa', numberFormat: 'dd mmm yyyy', font: 'Arial' });
-systems.Settings.formats.set('7:4', { background: '#ffffff', font: 'Arial', align: 'left' });
-systems.Settings.formats.set('10:8', { numberFormat: '₹0.00' });
-systems.Settings.heights.set(7, 32);
-systems['Credit Transactions'].formats.set('6:5', { numberFormat: '₹0.00', font: 'Aptos' });
-systems['Credit Transactions'].heights.set(6, 27);
+settings.heights.set(13, 32);
+credit.formats.set('6:5', { numberFormat: '₹0.00', font: 'Aptos' });
+credit.heights.set(6, 27);
 const owner = 'final-workbook';
 let activeId = owner;
-const active = { getId: () => activeId, getSheetByName: name => systems[name], getSpreadsheetTimeZone: () => 'UTC' };
+const ranges = new Map();
+const active = {
+  getId: () => activeId, getSheetByName: name => systems[name],
+  getSpreadsheetTimeZone: () => active.zone || 'UTC', setSpreadsheetTimeZone: zone => { active.zone = zone; },
+  getNamedRanges: () => Array.from(ranges.keys(), name => ({ getName: () => name, setRange: range => ranges.set(name, range) })),
+  setNamedRange: (name, range) => ranges.set(name, range),
+  toast(message) { assert.fail(message); }
+};
 const app = vm.createContext({
   Date: TrackerDate, Logger: { log() {} },
   Utilities: {
+    DigestAlgorithm: { SHA_256: 'sha256' },
+    computeDigest: (algorithm, data) => require('node:crypto').createHash(algorithm).update(data).digest(),
+    base64EncodeWebSafe: bytes => bytes.toString('base64url'),
     getUuid: () => 'settings-revision-' + ++settingsRevision,
     formatDate(date, zone, format) {
       if (format === 'MMMM yyyy') return new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'long', year: 'numeric' }).format(date);
@@ -231,7 +267,8 @@ const app = vm.createContext({
       createMenu: () => ({ addItem() { return this; }, addToUi() {} })
     }),
     newDataValidation: () => ({
-      requireValueInList() { this.type = 'VALUE_IN_LIST'; return this; },
+      requireFormulaSatisfied(formula) { this.type = 'CUSTOM_FORMULA'; this.criteria = [formula]; return this; },
+      requireValueInList(list) { this.criteria = [Array.from(list)]; this.type = 'VALUE_IN_LIST'; return this; },
       requireValueInRange(range, showDropdown) { this.type = 'VALUE_IN_RANGE'; this.criteria = [range, showDropdown]; return this; },
       setAllowInvalid(value) { this.allowInvalid = value; return this; },
       build() {
@@ -264,15 +301,15 @@ assert.doesNotMatch(source, /CalendarApp|EXPENSO_REMINDERS_PENDING|scheduleCredi
 properties.set('EXPENSO_SHEET_ID', owner);
 app.onOpen({ source: active });
 const expectedHiddenColumns = {
-  'All Expenses': [[8, 1], [10, 17]], 'Card Bill Payments': [[9, 18]], 'Credit Cards': [[16, 11]],
-  'Credit Transactions': [[10, 17]], Dashboard: [[13, 14]], Trends: [[16, 11]], Settings: [[16, 35]]
+  'All Expenses': [[9, 18]], 'Credit Bill Payments': [[7, 20]], 'Credit Summary': [[14, 13]],
+  'Credit Card Transactions': [[8, 19]], Dashboard: [[13, 14]], Trends: [[16, 11]], Settings: [[12, 39]]
 };
 const hiddenColumns = () => Object.fromEntries(Object.entries(systems).map(([name, sheet]) => [name, sheet.hidden]));
 assert.deepEqual(hiddenColumns(), expectedHiddenColumns);
 const defaultIcon = app.doGet().faviconUrl;
 assert.match(defaultIcon, /^https:\/\/.*\/expenso_app_icon\.png$/);
 assert.ok(systems.Settings.valueReads.length > 0);
-assert.ok(systems.Settings.valueReads.every(size => size <= 16), 'Startup reads only the populated Settings tables');
+assert.ok(systems.Settings.valueReads.every(size => size <= 256 * 11), 'Startup excludes hidden formula columns');
 const readsBeforeReload = systems.Settings.valueReads.length;
 const liveHtml = app.doGet().content;
 assert.equal(systems.Settings.valueReads.length, readsBeforeReload, 'A warm launch reuses the startup settings');
@@ -280,16 +317,16 @@ assert.match(liveHtml, /<style id="expenso-utility-styles">[\s\S]*?\.rounded-xl\
 assert.doesNotMatch(liveHtml, /<script[^>]+src="https:\/\/cdn\.tailwindcss\.com/);
 assert.ok(liveHtml.includes('id="expensoBrandIcon" src="' + defaultIcon + '"'));
 const bootPayload = content => JSON.parse(content.match(/id="initialTrackerSettings">([\s\S]*?)<\/script>/)[1]);
-assert.deepEqual(bootPayload(liveHtml).settings.accounts.map(account => account.paymentMode), ['credit', 'debit', 'debit', 'cash', 'debit']);
+assert.deepEqual(bootPayload(liveHtml).settings.accounts.map(account => account.paymentMode), ['credit', 'bank', 'bank', 'cash', 'cash']);
 assert.equal(bootPayload(liveHtml).settings.cards[0].name, 'Personal Card');
-const extraCategory = systems.Settings.getRange('A40');
+const extraCategory = settings.getRange(21 + 11 * 5 + 4, 1);
 extraCategory.setValue('Weekend');
-assert.ok(app.getAppSettings().categories.includes('Weekend'), 'Live settings bypass the startup cache');
+assert.ok(app.getAppSettings().categoriesByMonth[12].includes('Weekend'), 'Live settings bypass the startup cache');
 app.onEdit({ range: extraCategory, source: active });
-assert.ok(bootPayload(app.doGet().content).settings.categories.includes('Weekend'), 'Manual Settings edits invalidate startup');
+assert.ok(bootPayload(app.doGet().content).settings.categoriesByMonth[12].includes('Weekend'), 'Manual Settings edits invalidate startup');
 extraCategory.setValue('');
 app.onEdit({ range: extraCategory, source: active });
-const statementDay = systems['Credit Cards'].getRange('I6');
+const statementDay = settings.getRange('C13');
 statementDay.setValue(21);
 app.onEdit({ range: statementDay, source: active });
 assert.equal(bootPayload(app.doGet().content).settings.cards[0].statement_day, 21);
@@ -309,21 +346,12 @@ properties.set('EXPENSO_ICON_URL', 'not-a-png');
 assert.equal(app.doGet().faviconUrl, defaultIcon);
 properties.delete('EXPENSO_ICON_URL');
 assert.equal(app.getAppSettings().locale, 'en-IN');
-const modes = Object.fromEntries(app.getAppSettings().accounts.map(account => [account.name, account.paymentMode]));
-assert.deepEqual(modes, { 'Personal Card': 'credit', Checking: 'debit', Savings: 'debit', Cash: 'cash', 'Digital Wallet': 'debit' });
-const importedSettings = new Sheet('Settings', 6, ['', '', '', 'Payment Account', '', 'Payment Account', 'Account Kind'], [
-  ['', '', '', 1234, '', 'Imported Bank', ' bank account '],
-  ['', '', '', 'Imported Card', '', 'Cash', 'WALLET']
-]);
-assert.deepEqual(Array.from(app.accountRoster_(importedSettings), account => [account.name, account.type]), [
-  ['Imported Card', 'Credit'], ['Imported Bank', 'Bank Account'], ['Cash', 'Wallet']
-]);
 assert.equal(app.syncDailyTransactionsToDriveVault_().skipped, true);
 const initialDashboardWrites = dashboard.writes.length;
 const html = app.getFintechAppHtml_();
 const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
 new vm.Script(script);
-assert.deepEqual([...html.matchAll(/data-payment-mode="([^"]+)"/g)].map(match => match[1]), ['cash','credit','debit']);
+assert.deepEqual([...html.matchAll(/<button\b[^>]*data-payment-mode="([^"]+)"/g)].map(match => match[1]), ['cash', 'bank', 'credit']);
 assert.match(html, /id="accountsDialog"/);
 assert.match(html, /id="retryPaymentOptions"[^>]*onclick="loadTrackerSettings\(\)"/);
 assert.match(html, /data-spending-for="Personal" aria-pressed="true"/);
@@ -337,10 +365,10 @@ function clientFunction(name) {
 }
 vm.runInContext([
   "let paymentAccounts, accountTypes, accountModes, cashAccount, cardsMetadata;",
-  clientFunction('availableAccounts'), clientFunction('applyAccounts'), 'applyAccounts(sample);'
+  clientFunction('displayOptionName'), clientFunction('availableAccounts'), clientFunction('applyAccounts'), 'applyAccounts(sample);'
 ].join('\n'), browser);
 for (const [mode, names] of Object.entries({
-  cash: ['Cash'], credit: ['Personal Card'], debit: ['Checking', 'Savings', 'Digital Wallet'], cc_settle: ['Checking', 'Savings']
+  cash: ['Cash', 'Digital Wallet'], credit: ['Personal Card'], bank: ['Checking', 'Savings'], cc_settle: ['Checking', 'Savings']
 })) {
   assert.deepEqual(Array.from(browser.availableAccounts(mode)), names);
 }
@@ -352,256 +380,242 @@ dashboard.getRange('G4').setValue('November 2026');
 app.onEdit({ range: dashboard.getRange('G4'), source: active });
 assert.equal(properties.has('EXPENSO_SYNC_PENDING'), false);
 
+// The bill receipt and the expense receipt share a dialog. Exercise all
+// close paths through the same handler, including the scheduled dismissal.
+const elements = new Map();
+const timers = new Map();
+function element(id) {
+  if (!elements.has(id)) {
+    const classes = new Set();
+    elements.set(id, {
+      dataset: {}, value: '', focus() {}, setAttribute() {}, querySelector: () => element(id + '-icon'),
+      classList: {
+        add: (...names) => names.forEach(name => classes.add(name)),
+        remove: (...names) => names.forEach(name => classes.delete(name)),
+        contains: name => classes.has(name),
+        toggle: (name, shown) => shown ? classes.add(name) : classes.delete(name)
+      }
+    });
+  }
+  return elements.get(id);
+}
+Object.assign(browser, {
+  document: { getElementById: element, querySelectorAll: () => [], querySelector: () => null },
+  navigator: {}, window: {}, setTimeout: (fn, ms) => timers.set(ms, fn),
+  clearTimeout() {}, setInterval() {}, clearInterval() {}
+});
+vm.runInContext([
+  'let modalTimer, modalCloseTimer, modalCountdownTimer, lastCCSettleBank, lastCCSettleCard;',
+  'let lastPurchaseAccounts = {}, lastPurchaseMode = "credit", billQuote, billQuoteVersion = 0;',
+  'function clearCardError() {} function clearErrors() {} function selectToday() {}',
+  'function renderCCSettleChips() {} function renderAccountChips() {} function hideSelectedCardBadge() {}',
+  'function updateSelectedCardBadge() {} function refreshCalendarToday() {}',
+  ...['paymentIcon', 'accountIcon', 'chooseSpendingFor', 'setPaymentMode', 'updateBillMode', 'updateSubmitButton',
+    'setUiIcon', 'showBillAmount', 'refreshBillQuote', 'resetEntry', 'showSuccessModal', 'closeSuccessModal']
+    .map(clientFunction)
+].join('\n'), browser);
+for (const [name, icon] of [['Cash', 'cash'], ['Digital Wallet', 'wallet'], ['Checking', 'bank'], ['Personal Card', 'card']]) {
+  assert.equal(browser.paymentIcon(name), icon);
+  assert.ok(html.includes('id="expenso-icon-' + icon + '"'));
+}
+element('spendingFor').value = 'Personal';
+browser.setPaymentMode('credit');
+element('selectedCategory').value = 'Dining';
+browser.chooseSpendingFor('For Someone Else');
+for (const mode of ['credit', 'cash', 'bank']) {
+  browser.setPaymentMode(mode);
+  assert(!element('spendingForCard').classList.contains('hidden'));
+  assert.equal(element('spendingFor').value, 'For Someone Else');
+  assert(element('categoryCard').classList.contains('hidden'));
+  assert.equal(element('spendingForDetails').textContent.includes('card bill'), mode === 'credit');
+}
+browser.chooseSpendingFor('Personal');
+assert(!element('categoryCard').classList.contains('hidden'));
+assert.equal(element('selectedCategory').value, 'Dining');
+browser.setPaymentMode('cc_settle');
+assert(element('spendingForCard').classList.contains('hidden'));
+for (const timed of [false, true]) {
+  element('amount').value = '12.50';
+  element('selectedAccount').value = 'Checking';
+  element('selectedSettleCC').value = 'Personal Card';
+  browser.showSuccessModal({ billRecorded: true, card: 'Personal Card', amount: 12.50, account: 'Checking' });
+  assert.equal(element('receiptActionLabel').textContent, 'Record Another Bill');
+  if (timed) timers.get(6000)();
+  else browser.closeSuccessModal();
+  timers.get(250)();
+  assert.equal(element('selectedPaymentMode').value, 'cc_settle');
+  for (const id of ['amount', 'selectedAccount', 'selectedSettleCC']) assert.equal(element(id).value, '');
+  assert(element('amount').readOnly);
+  assert(element('categoryCard').classList.contains('hidden'));
+}
+
 function expense(id, date, amount, account = 'Personal Card') {
   return { id: 'expense-record-' + id, date, amount, account, category: 'Dining', description: 'Test purchase' };
 }
+function log(data) {
+  const result = app.logExpenseFromWebApp(data);
+  assert(result.success && !result.refreshPending, JSON.stringify(result));
+}
 const first = { ...expense('0001', '2026-11-15', 125.75), paymentMode: 'credit' };
-assert.equal(app.logExpenseFromWebApp({ ...first, paymentMode: 'debit' }).success, false);
-assert.equal(app.logExpenseFromWebApp(first).success, true);
-assert.equal(app.logExpenseFromWebApp(first).success, true);
-assert.equal(app.logExpenseFromWebApp(expense('0002', '2026-11-20', 74.25)).success, true);
-assert.equal(app.logExpenseFromWebApp(expense('0003', '2026-11-29', 40)).success, true);
-assert.equal(app.logExpenseFromWebApp(expense('0004', '2026-11-02', 5, 'Checking')).success, true);
+assert.equal(app.logExpenseFromWebApp({ ...first, paymentMode: 'bank' }).success, false);
+log(first);
+log(first);
+log(expense('0002', '2026-11-20', 74.25));
+log(expense('0003', '2026-11-29', 40));
+log(expense('0004', '2026-11-02', 5, 'Checking'));
 assert.equal(app.logExpenseFromWebApp(expense('0005', '2026-02-30', 10)).success, false);
 assert.equal(app.logExpenseFromWebApp(expense('0006', '2026-11-30', 0.001)).success, false);
-const expenses = systems['All Expenses'].rows.slice(5);
+const expenses = ledger.rows.slice(5);
 assert.equal(expenses.length, 4);
-assert.deepEqual(expenses.map(row => row[7]), ['expense-record-0003', 'expense-record-0002', 'expense-record-0001', 'expense-record-0004']);
-assert.equal(systems['Credit Transactions'].rows.slice(5).length, 3);
-assert.deepEqual(systems['All Expenses'].formats.get('9:1'), { ...systems['All Expenses'].formats.get('6:1'), background: '#f4f1fa' });
-assert.deepEqual(systems['Credit Transactions'].formats.get('8:5'), systems['Credit Transactions'].formats.get('6:5'));
-assert.equal(systems['Credit Transactions'].formats.get('7:5').background, '#f4f1fa');
-assert.equal(systems['Credit Transactions'].formats.get('8:8').alignment, 'right');
-assert.equal(systems['Credit Transactions'].getRowHeight(8), 27);
+assert.deepEqual(expenses.map(row => row[8]), ['expense-record-0003', 'expense-record-0002', 'expense-record-0001', 'expense-record-0004']);
+assert.equal(credit.getLastRow(), 8);
+assert.deepEqual(ledger.formats.get('9:1'), { ...ledger.formats.get('6:1'), background: '#f4f1fa' });
+assert.deepEqual(credit.formats.get('8:5'), credit.formats.get('6:5'));
+assert.equal(credit.formats.get('7:5').background, '#f4f1fa');
+assert.equal(credit.formats.get('8:7').alignment, 'center');
+assert.equal(credit.getRowHeight(8), 27);
 for (const row of [6, 7, 8, 9]) {
-  assert.equal(systems['All Expenses'].getRange(`A${row}`).getNumberFormat(), 'dd mmm yyyy');
-  assert.equal(systems['All Expenses'].getRange(`B${row}`).getNumberFormat(), '"₹"#,##0.00');
-  assert.equal(systems['All Expenses'].getRange(`G${row}`).getNumberFormat(), 'dd mmm yyyy hh:mm:ss');
+  assert.equal(ledger.getRange('A' + row).getNumberFormat(), 'dd mmm yyyy');
+  assert.equal(ledger.getRange('B' + row).getNumberFormat(), '"₹"#,##0.00');
+  assert.equal(ledger.getRange('H' + row).getNumberFormat(), 'dd mmm yyyy hh:mm:ss');
 }
-for (const row of [6, 7, 8]) {
-  assert.deepEqual(systems['Credit Transactions'].getRange(`E${row}:G${row}`).getNumberFormats(), [[
-    '"₹"#,##0.00', '"₹"#,##0.00', '"₹"#,##0.00'
-  ]]);
-  assert.equal(systems['Credit Transactions'].getRange(`A${row}`).getNumberFormat(), 'dd mmm yyyy');
-}
-assert.deepEqual(expenses.map(row => row[4]), ['Credit Account', 'Credit Account', 'Credit Account', 'Debit Account']);
-assert.ok(expenses[0][6] instanceof Date);
-assert.equal(expenses[0][5], 'Test purchase');
-assert.equal(systems['Credit Transactions'].rows[5][7], 'Not Paid Yet');
-assert.match(systems['Credit Cards'].getRange('C6').getFormula(), /'Credit Transactions'!\$G:\$G/);
-assert.equal(dashboard.getRange('B12').getFormula(), '=REPT("█",4)');
-assert.equal(dashboard.getRange('I28').getFormula(), '=Settings!AH2');
+assert.deepEqual(expenses.map(row => row[4]), ['Credit Card', 'Credit Card', 'Credit Card', 'Bank Account']);
+assert.ok(expenses[0][7] instanceof Date);
+assert.equal(expenses[0][5], 'Test Purchase');
+assert.equal(credit.getRange('A6:I6').getValues()[0][6], 'Not Paid Yet');
+assert.equal(active.zone, 'Asia/Kolkata');
 
 const request = { card: 'Personal Card', date: '2026-12-01' };
-assert.equal(app.getAppSettings().timeZone, 'Asia/Kolkata');
 clock = '2026-11-30T20:30:00Z';
-assert.equal(app.getCardSettlementQuote(request).success, true, 'The Indian tracker has reached December even if the imported spreadsheet is on UTC');
+assert.equal(app.getCardSettlementQuote(request).amount, 240);
 clock = '2026-12-02T10:00:00Z';
-assert.match(app.getCardSettlementQuote({ ...request, card: 'Removed Card' }).error, /card is unavailable/);
-assert.equal(app.getCardSettlementQuote({ ...request, date: '2026-11-31' }).error, 'Choose a valid payment date.');
-assert.match(app.getCardSettlementQuote({ ...request, date: '2026-12-03' }).error, /on or before 2026-12-02/);
-const todayQuote = app.getCardSettlementQuote(request);
-assert.equal(todayQuote.statementThrough, '2026-12-01');
-assert.equal(todayQuote.cycle, '2026-12');
-assert.equal(todayQuote.amount, 240, 'The default includes purchases through the payment date');
-assert.equal(app.getCardSettlementQuote({ ...request, date: '2026-12-02' }).statementThrough, '2026-12-02');
-const quote = app.getCardSettlementQuote({ ...request, statementThrough: '2026-11-20' });
-assert.equal(quote.statementThrough, '2026-11-20');
-assert.equal(quote.cycle, '2026-12');
-assert.equal(quote.amount, 200, 'Post-statement purchases are excluded from the quote');
-assert.equal(app.getCardSettlementQuote({ ...request, statementThrough: '2026-12-03' }).success, false);
-assert.throws(() => app.saveAccountSetting({ action: 'archive', name: 'Personal Card' }), /outstanding balance/);
-const partial = { ...request, statementThrough: quote.statementThrough, account: 'Checking', amount: 50, id: 'payment-record-0001' };
-assert.equal(app.logCreditCardBillPayment({ ...partial, account: 'Digital Wallet' }).success, false);
-assert.equal(app.logCreditCardBillPayment(partial).status, 'Partial');
-assert.equal(app.logCreditCardBillPayment(partial).status, 'Partial');
-assert.equal(app.getCardSettlementQuote({ ...request, statementThrough: quote.statementThrough }).amount, 150);
-const full = { ...partial, account: 'Savings', confirmedFull: true, id: 'payment-record-0002' };
-assert.equal(app.logCreditCardBillPayment({ ...full, amount: 200 }).refreshQuote, true);
-assert.equal(app.logCreditCardBillPayment({ ...full, amount: 150 }).status, 'Paid');
-assert.equal(app.logCreditCardBillPayment({ ...full, amount: 150 }).success, true);
-assert.equal(app.logCreditCardBillPayment({ ...full, amount: 150, statementThrough: '2026-11-21' }).success, false);
-assert.equal(app.getCardSettlementQuote({ ...request, statementThrough: quote.statementThrough }).amount, 0);
-assert.equal(app.getCardSettlementQuote(request).amount, 40);
-assert.equal(app.getCardSettlementQuote({ ...request, statementThrough: '2026-11-30' }).amount, 40);
-assert.equal(systems['All Expenses'].rows.slice(5).reduce((total, row) => total + row[1], 0), 245);
-const payments = systems['Card Bill Payments'].rows.slice(5);
-assert.equal(payments.length, 2);
-assert.deepEqual(Array.from(payments[1].slice(0, 7), value => value instanceof Date ? value.toISOString().slice(0, 10) : value),
- ['2026-12', 'Personal Card', '2026-11-20', '2026-12-01', 150, 'Savings', 'Paid']);
-assert.equal(payments[1][8], 'payment-record-0002');
-assert.equal(payments[1][9], '|2026-12|');
-for (const row of [6, 7]) {
-  const register = systems['Card Bill Payments'];
-  assert.equal(register.getRange(`A${row}`).getNumberFormat(), '@');
-  assert.deepEqual(register.getRange(`C${row}:E${row}`).getNumberFormats(), [['dd mmm yyyy', 'dd mmm yyyy', '"₹"#,##0.00']]);
-  assert.equal(register.getRange(`H${row}`).getNumberFormat(), 'dd mmm yyyy hh:mm:ss');
-  assert.ok(payments[row - 6][7] instanceof Date);
+assert.equal(app.getCardSettlementQuote({ ...request, card: 'Removed Card' }).success, false);
+for (const date of ['2026-11-31', '2026-12-03', '2025-12-01', '', '2026-11-15T02:00:00Z']) {
+  assert.equal(app.getCardSettlementQuote({ ...request, date }).success, false);
 }
-const report = systems['Credit Transactions'].rows.slice(5);
-assert.equal(report[0][6], 40);
-assert.equal(report[0][7], 'Not Paid Yet');
-assert.equal(report[2][7], 'Checking (50.00) · Savings (75.75)');
-report[0][6] = 0;
-assert.equal(app.syncTrackerNow_().success, true);
-assert.equal(systems['Credit Transactions'].rows[5][6], 40, 'The sheet-only refresh can rebuild card activity');
-assert.equal(app.syncRecentChanges_().skipped, true);
-assert.equal(app.logCreditCardBillPayment({ ...partial, date: '2026-11-30', id: 'payment-record-0003', amount: 151 }).success,
-  false, 'A backdated payment cannot overlap a payment already recorded');
-
-assert.equal(app.logCreditCardBillPayment({ ...full, date: '2026-12-02', statementThrough: '2026-12-02',
-  id: 'payment-record-0004', amount: 40 }).status, 'Paid');
-assert.equal(app.syncRecentChanges_().success, true);
+const quote = app.getCardSettlementQuote(request);
+assert.equal(quote.cycle, '2026-12');
+assert.equal(quote.amount, 240);
+assert.equal(app.getCardSettlementQuote({ ...request, date: '2026-11-20' }).amount, 200);
+const receipt = { ...request, account: 'Checking', amount: quote.amount, fingerprint: quote.fingerprint, id: 'payment-record-0001' };
+for (const change of [{ amount: 1 }, { fingerprint: 'stale' }, { account: 'Cash' }, { date: '2026-12-03' }]) {
+  assert.equal(app.logCreditCardBillPayment({ ...receipt, ...change }).success, false);
+}
+assert.equal(bills.getLastRow(), 5);
+credit.rows.splice(5, 3, ...credit.rows.slice(5).reverse());
+ledger.interruptLinks = true;
+assert.equal(app.logCreditCardBillPayment(receipt).success, false);
+assert(properties.has('EXPENSO_PENDING_PAYMENT_V2'));
+assert.equal(app.getCardSettlementQuote(request).amount, 0);
+assert(!properties.has('EXPENSO_PENDING_PAYMENT_V2'));
+assert(app.logCreditCardBillPayment(receipt).success);
+assert.equal(bills.getLastRow(), 6);
+assert.equal(bills.getRange('B6').getValue(), request.card);
+assert.equal(bills.getRange('C6').getNumberFormat(), 'dd mmm yyyy');
+assert.equal(bills.getRange('D6').getNumberFormat(), '"₹"#,##0.00');
+assert.equal(bills.getRange('D6').getValue(), 240);
+assert.equal(bills.getRange('C6').getDataValidation().getCriteriaValues()[0],
+  '=OR(C6="",AND(COUNT(C6)=1,C6=INT(C6),YEAR(C6)=INDIRECT("Settings!H6"),OR(C6<=TODAY(),AND($G6<>"",COUNT($F6)=1,INT($F6)=TODAY(),C6=TODAY()+1))))');
+assert.equal(ledger.getLastRow(), 9, 'Recording a bill must not create an expense');
+assert.equal(ledger.rows.filter(line => line[9] === receipt.id).length, 3);
+assert.equal(credit.getRange('A6:I8').getValues().every(line => line[6] === 'Checking'), true);
 
 const details = { credit_limit: 10000, statement_day: 31, due_day: 5, preferred_strategy: 'single_payment' };
-assert.throws(() => app.saveAccountSetting({ action: 'add', name: '💳 checking', card: details }), /already has this name/);
-const cardsSheet = systems['Credit Cards'];
-const spacerStyle = { background: '#ffffff' };
-const totalStyle = { background: '#ddd6ea', font: 'Arial', fontWeight: 'bold', verticalAlignment: 'middle' };
-for (let column = 1; column <= 15; column++) {
-  cardsSheet.formats.set('6:' + column, { background: '#ffffff', font: 'Arial', fontSize: 10 });
-}
-const cardNumberFormats = { 2: '"₹"#,##0.00', 3: '"₹"#,##0.00', 4: '"₹"#,##0.00', 5: '0.0%',
-  7: '"₹"#,##0.00', 8: '"₹"#,##0.00', 11: 'dd mmm yyyy', 13: '"₹"#,##0.00', 14: '"₹"#,##0.00' };
-for (const [column, numberFormat] of Object.entries(cardNumberFormats)) {
-  cardsSheet.formats.get('6:' + column).numberFormat = numberFormat;
-}
-cardsSheet.formats.set('7:1', spacerStyle);
-cardsSheet.formats.set('8:1', totalStyle);
-cardsSheet.heights.set(6, 28);
-cardsSheet.heights.set(7, 20);
-cardsSheet.heights.set(8, 28);
+const newCard = 'Second Card';
+const addCard = { action: 'add', name: newCard, card: details };
+assert.throws(() => app.saveAccountSetting({ ...addCard, card: { ...details, statement_day: 32 } }));
+settings.validationError = 'Unexpected Sheets error';
+assert.throws(() => app.saveAccountSetting(addCard), /Unexpected Sheets error/);
+assert.equal(app.getAppSettings().cards.length, 1);
+settings.validationError = 'This operation is not allowed on cells in typed columns.';
+summary.typedNumberColumn = 9;
+const added = app.saveAccountSetting(addCard);
+assert.equal(added.cards.length, 2);
+assert(!added.refreshPending);
+settings.validationError = null;
+summary.typedNumberColumn = null;
+assert.throws(() => app.saveAccountSetting(addCard), /already exists/);
+assert.equal(settings.getRange('E14').getValue(), 'Single Due-Date Payment');
+assert.equal(settings.getRowHeight(14), 32);
+assert.equal(summary.getRange('A8').getValue(), '');
+assert.equal(summary.getRange('B9').getFormula(), '=SUM(B6:B7)');
+assert.equal(summary.getRange('E7').getNumberFormat(), '0.0%');
+assert.match(summary.getRange('C7').getFormula(), /'Credit Card Transactions'!\$E:\$E/);
+assert.match(summary.getRange('L7').getFormula(), /For Someone Else/);
+assert.equal(bills.getRange('B6').getDataValidation().getCriteriaValues()[0].getA1Notation(), 'A13:A14');
+app.saveAccountSetting({ ...addCard, action: 'edit', card: { ...details, credit_limit: 9000 } });
+assert.equal(settings.getRange('B14').getValue(), 9000);
+assert.equal(summary.getRange('I7').getNumberFormat(), 'dd mmm yyyy');
 
-assert.ok(app.saveAccountSetting({ action: 'add', name: 'New Card', card: details }).cards.some(card => card.name === 'New Card'));
-assert.deepEqual(systems.Settings.formats.get('8:4'), { ...systems.Settings.formats.get('7:4'), background: '#f4f1fa' });
-assert.equal(systems.Settings.getRowHeight(8), 32);
-assert.equal(cardsSheet.rows[6][11], 'Single Due-Date Payment');
-assert.equal(cardsSheet.rows[6][10], app.nextBillPaymentFormula_(7));
-assert.match(cardsSheet.rows[6][10], /\$L7="Two-Part Payment".*TODAY\(\)\+5.*TODAY\(\)\+20/);
-for (let column = 1; column <= 15; column++) {
-  assert.deepEqual(cardsSheet.formats.get('7:' + column), { ...cardsSheet.formats.get('6:' + column), background: '#f4f1fa' });
-}
-assert.equal(cardsSheet.getRowHeight(7), 28);
-assert.deepEqual(cardsSheet.formats.get('8:1'), spacerStyle);
-assert.equal(cardsSheet.getRowHeight(8), 20);
-assert.deepEqual(cardsSheet.formats.get('9:1'), totalStyle);
-assert.equal(cardsSheet.getRowHeight(9), 28);
-assert.equal(cardsSheet.rows[6].length, 15);
-assert.equal(cardsSheet.rows[8][1], '=SUM(B6:B7)');
-assert.equal(cardsSheet.getRange('N9').getFormula(), '=SUM(N6:N7)');
-assert.match(cardsSheet.getRange('N7').getFormula(), /'Credit Transactions'!\$I:\$I,"For Someone Else"/);
-assert.equal(cardsSheet.getRange('L7').getDataValidation().getCriteriaType(), 'VALUE_IN_LIST');
-cardsSheet.skipNumberFormatOnCopy = true;
-assert.ok(app.saveAccountSetting({ action: 'edit', name: 'New Card', card: { ...details, credit_limit: '10000.50', due_day: 8 } })
-  .cards.some(card => card.credit_limit === 10000.5 && card.due_day === 8));
-assert.equal(cardsSheet.getRange('B7').getValue(), 10000.5);
-assert.equal(cardsSheet.getRange('B7').getNumberFormat(), '"₹"#,##0.00');
-cardsSheet.skipNumberFormatOnCopy = false;
-assert.ok(!app.saveAccountSetting({ action: 'archive', name: 'New Card' }).cards.some(card => card.name === 'New Card'));
-
-const blankCards = new Sheet('Credit Cards', 5, cardsSheet.rows[4], [['', '', '=IF(A6="","",0)'], [], ['Portfolio total', '=SUM(B6:B6)']]);
-blankCards.heights.set(6, 28);
-blankCards.heights.set(7, 20);
-const blankTracker = { getSheetByName: () => blankCards };
-app.saveCardDetails_(blankTracker, 'First Card', details);
-assert.equal(blankCards.getRange('A6').getValue(), 'First Card');
-assert.equal(blankCards.formats.get('6:1').background, '#ffffff');
-assert.equal(blankCards.getRange('A8').getValue(), 'Portfolio total');
-app.saveCardDetails_(blankTracker, 'Second Card', details);
-app.saveCardDetails_(blankTracker, 'Third Card', details);
-assert.equal(blankCards.getRange('A8').getValue(), 'Third Card');
-assert.equal(blankCards.formats.get('7:1').background, '#f4f1fa');
-assert.equal(blankCards.formats.get('8:1').background, '#ffffff');
-assert.equal(blankCards.getRowHeight(8), 28);
-assert.equal(blankCards.getRange('A9').getValue(), '');
-assert.equal(blankCards.getRowHeight(9), 20);
-assert.equal(blankCards.getRange('B10').getFormula(), '=SUM(B6:B8)');
-
-const shortMonth = app.statementQuote_([], [], { name: 'New Card', statement_day: 31, due_day: 5 }, '2026-03-05', '');
-assert.equal(shortMonth.statementThrough, '2026-03-05');
-assert.equal(shortMonth.cycle, '2026-03');
-
-assert.equal(systems.Settings.getRange('D8').getValue(), 'New Card', 'Archiving keeps the historical classification lookup');
-assert.match(systems.Settings.getRange('D8').getNotes()[0][0], /archived payment account/);
-assert.ok(app.saveAccountSetting({ action: 'add', name: 'New Card', card: details }).cards.some(card => card.name === 'New Card'));
-assert.equal(systems.Settings.getRange('D8').getNotes()[0][0], '');
-assert.ok(!bootPayload(app.doGet().content).settings.accounts.some(account => account.name === 'New Bank'));
-assert.ok(app.saveAccountSetting({ action: 'add', name: 'New Bank' }).accounts.some(account => account.name === 'New Bank' && account.paymentMode === 'debit'));
-assert.ok(bootPayload(app.doGet().content).settings.accounts.some(account => account.name === 'New Bank'));
-assert.equal(systems.Settings.getRange('F11').getValue(), 'New Bank');
-assert.equal(systems.Settings.getRange('G11').getValue(), 'Bank Account');
-app.saveAccountSetting({ action: 'edit', name: 'New Bank', kind: 'Wallet' });
-assert.equal(systems.Settings.getRange('G11').getValue(), 'Wallet');
-app.saveAccountSetting({ action: 'archive', name: 'New Bank' });
-assert.equal(systems.Settings.getRange('F11').getValue(), 'New Bank');
-assert.ok(!app.getAppSettings().accounts.some(account => account.name === 'New Bank'));
-assert.ok(!bootPayload(app.doGet().content).settings.accounts.some(account => account.name === 'New Bank'));
-
-// Simulate an imported native table and the card row left by a failed older deployment.
-cardsSheet.skipNumberFormatOnCopy = true;
-cardsSheet.validationError = 'This operation is not allowed on cells in typed columns.';
-cardsSheet.insertRowsBefore(8, 1);
-cardsSheet.getRange('A8:L8').setValues([['Existing Partial Card', 3000, 0, 3000, 0, 'No spends', 900, 450, 15, 5, 46372, 'Two-Part Payment']]);
-const recovered = app.saveAccountSetting({ action: 'add', name: 'Existing Partial Card', card: { ...details, credit_limit: 3000 } });
-assert.ok(recovered.cards.some(card => card.name === 'Existing Partial Card' && card.credit_limit === 3000));
-assert.equal(cardsSheet.getRange('A8').getValue(), 'Existing Partial Card');
-assert.equal(cardsSheet.getRange('A9').getValue(), '');
-assert.equal(cardsSheet.getRange('A10').getValue(), 'Portfolio total');
-
-const added = app.saveAccountSetting({ action: 'add', name: 'Native Table Card', card: details });
-assert.ok(added.cards.some(card => card.name === 'Native Table Card'));
-assert.equal(cardsSheet.getRange('A9').getValue(), 'Native Table Card');
-assert.equal(cardsSheet.getRange('L9').getValue(), 'Single Due-Date Payment');
-assert.equal(cardsSheet.getRange('B11').getFormula(), '=SUM(B6:B9)');
-for (const row of [8, 9]) {
-  for (const [column, numberFormat] of Object.entries(cardNumberFormats)) {
-    assert.equal(cardsSheet.getRange(row, Number(column)).getNumberFormat(), numberFormat);
-  }
-}
-
-cardsSheet.validationError = 'Unexpected Sheets error';
-assert.throws(() => app.saveAccountSetting({ action: 'add', name: 'Retry Card', card: details }), /Unexpected Sheets error/);
-assert.equal(cardsSheet.getRange('A10').getValue(), '');
-assert.ok(!app.getAppSettings().cards.some(card => card.name === 'Retry Card'));
-cardsSheet.validationError = null;
-assert.ok(app.saveAccountSetting({ action: 'add', name: 'Retry Card', card: details }).cards.some(card => card.name === 'Retry Card'));
-assert.equal(cardsSheet.getRange('A10').getValue(), 'Retry Card');
-
-cardsSheet.typedNumberColumn = 11;
-assert.throws(() => app.saveAccountSetting({ action: 'add', name: 'Blocked Date Card', card: details }), /blocked custom formatting in Credit Cards/);
-assert.equal(cardsSheet.getRange('A11').getValue(), '');
-assert.ok(!app.getAppSettings().cards.some(card => card.name === 'Blocked Date Card'));
-cardsSheet.typedNumberColumn = null;
-
-assert.equal(app.logExpenseFromWebApp({ ...expense('0007', '2026-12-02', 8, 'Cash'), paymentMode: 'cash' }).success, true);
-assert.equal(systems['All Expenses'].getRange('E6').getValue(), 'Debit Account');
-const logged = systems['All Expenses'].getRange('A6');
-app.onEdit({ range: logged, source: active });
-assert.equal(properties.get('EXPENSO_SYNC_PENDING'), 'true');
-assert.equal(app.syncRecentChanges_().success, true);
-
-const mixedCard = 'Native Table Card';
-const personalCharge = expense('0008', '2026-12-01', 3000, mixedCard);
-const otherCharge = { ...expense('0009', '2026-12-01', 2000, mixedCard), spendingFor: 'For Someone Else' };
-assert.equal(app.logExpenseFromWebApp({ ...otherCharge, account: 'Checking' }).success, false);
-assert.equal(app.logExpenseFromWebApp(personalCharge).success, true);
-assert.equal(app.logExpenseFromWebApp(otherCharge).success, true);
-assert.equal(app.logExpenseFromWebApp(otherCharge).success, true);
-const mixedLedger = systems['All Expenses'].rows.filter(row => row[3] === mixedCard);
-assert.deepEqual(mixedLedger.map(row => row[8]).sort(), ['For Someone Else', 'Personal']);
-assert.equal(mixedLedger.filter(row => row[8] === 'Personal').reduce((sum, row) => sum + row[1], 0), 3000);
-const mixedQuote = app.getCardSettlementQuote({ card: mixedCard, date: '2026-12-02', statementThrough: '2026-12-02' });
+const other = { ...expense('0007', '2026-11-18', 2000, newCard), spendingFor: 'For Someone Else' };
+const fixed = '👥 For Someone Else';
+const choices = row => ledger.getRange('C' + row).getDataValidation().getCriteriaValues()[0];
+assert.equal(app.logExpenseFromWebApp({ ...other, account: 'Checking', spendingFor: 'Invalid' }).success, false);
+assert.equal(app.logExpenseFromWebApp({ ...first, category: fixed }).success, false);
+assert.equal(app.logExpenseFromWebApp(expense('0008', '2026-12-02', 5)).success, false);
+log({ ...other, category: undefined });
+log({ ...other, category: 'Old category' });
+assert.equal(ledger.rows.filter(row => row[8] === other.id).length, 1);
+assert.deepEqual(choices(8), [fixed]);
+log({ ...expense('0008', '2026-12-01', 3000, newCard), category: 'Travel' });
+log({ ...expense('0009', '2026-12-02', 10, 'Cash'), category: 'Travel' });
+assert.deepEqual(choices(6), ['Travel']);
+assert.deepEqual(choices(7), ['Travel']);
+assert.deepEqual(choices(8), ['Dining']);
+assert.deepEqual(choices(10), [fixed]);
+assert.deepEqual(choices(12), ['Dining']);
+assert.equal(ledger.getRange('C10').getValue(), fixed);
+assert.equal(ledger.getRange('G10').getValue(), 'For Someone Else');
+ledger.getRange('C10').setValue('Dining');
+app.onEdit({ range: ledger.getRange('C10'), source: active });
+assert(app.syncRecentChanges_().success);
+assert.equal(ledger.getRange('C10').getValue(), fixed);
+assert.equal(ledger.getRange('C8').getValue(), 'Dining');
+assert(app.syncTrackerNow_().success);
+assert.equal(ledger.getRange('C10').getValue(), fixed);
+assert.equal(credit.getRange('A6:I10').getValues().find(row => row[7] === other.id)[2], fixed);
+assert.throws(() => app.saveAccountSetting({ action: 'archive', name: newCard }), /outstanding/);
+const mixed = { ...request, card: newCard };
+const mixedQuote = app.getCardSettlementQuote(mixed);
 assert.equal(mixedQuote.amount, 5000);
-const bill = app.logCreditCardBillPayment({ card: mixedCard, date: '2026-12-02', statementThrough: '2026-12-02',
-  account: 'Checking', amount: mixedQuote.amount, confirmedFull: true, id: 'payment-record-0005' });
-assert.equal(bill.status, 'Paid');
-const mixedReport = systems['Credit Transactions'].rows.filter(row => row[1] === mixedCard);
-assert.equal(mixedReport.length, 2);
-assert.deepEqual(mixedReport.map(row => row[6]), [0, 0]);
-assert.deepEqual(mixedReport.map(row => row[7]).sort(), ['Checking (2000.00)', 'Checking (3000.00)']);
-assert.deepEqual(mixedReport.map(row => row[9]).sort(), [personalCharge.id, otherCharge.id]);
-for (const row of mixedReport) assert.match(row[8], /COUNTIFS\('All Expenses'!\$H:\$H,\$J\d+,'All Expenses'!\$I:\$I,"For Someone Else"\)/);
+const second = { ...mixed, account: 'Savings', amount: mixedQuote.amount, fingerprint: mixedQuote.fingerprint, id: 'payment-record-0002' };
+assert(app.logCreditCardBillPayment(second).success);
+assert.equal(app.getCardSettlementQuote(mixed).amount, 0);
+assert.equal(ledger.rows.filter(row => row[9] === second.id).length, 2);
+assert.equal(ledger.getLastRow(), 12);
+assert.equal(bills.getRange('D7').getValue(), 5000);
+assert.match(bills.getRange('C7').getDataValidation().getCriteriaValues()[0], /YEAR\(C7\)/);
+assert.equal(app.saveAccountSetting({ action: 'archive', name: newCard }).cards.length, 1);
+assert.equal(summary.getRange('A8').getValue(), 'Portfolio Total');
+assert.equal(bills.getRange('B7').getValue(), newCard);
 
-assert.equal(dashboard.writes.length, initialDashboardWrites + 1, 'Only the test changed the selected month. App operations never write the Dashboard.');
-assert.deepEqual(hiddenColumns(), expectedHiddenColumns, 'Web app operations do not change column visibility.');
-console.log('Current workbook logging, statement payments, payment date formulas, and account management passed.');
+const january = expense('0010', '2026-01-01', 8);
+assert.equal(app.logExpenseFromWebApp(january).success, false);
+log({ ...january, spendingFor: 'For Someone Else' });
+assert.equal(ledger.getRange('C13').getValue(), fixed);
+assert.deepEqual(choices(13), [fixed]);
+assert.equal(app.getCardSettlementQuote(request).amount, 8);
+const creditCount = credit.getLastRow();
+const paymentCount = bills.getLastRow();
+for (const [account, paymentMode] of [['Cash', 'cash'], ['Digital Wallet', 'cash'], ['Checking', 'bank']]) {
+  const purchase = { ...expense(String(ledger.getLastRow()), '2026-12-02', 20, account),
+    paymentMode, spendingFor: 'For Someone Else', category: undefined };
+  log(purchase);
+  log({ ...purchase, category: 'Travel' });
+  const matching = ledger.rows.filter(row => row[8] === purchase.id);
+  assert.equal(matching.length, 1);
+  const row = matching[0];
+  assert.equal(row[6], 'For Someone Else');
+  assert.equal(row[2], fixed);
+  assert.equal(row[9], '');
+  assert.deepEqual(choices(ledger.rows.indexOf(row) + 1), [fixed]);
+  row[2] = 'Travel';
+  assert(app.syncTrackerNow_().success);
+  assert.equal(ledger.rows.find(line => line[8] === purchase.id)[2], fixed);
+}
+assert.equal(credit.getLastRow(), creditCount);
+assert.equal(bills.getLastRow(), paymentCount);
+assert.equal(app.getCardSettlementQuote(request).amount, 8);
+assert.equal(dashboard.writes.length, initialDashboardWrites + 1, 'Only the test changed the selected month.');
+assert.deepEqual(hiddenColumns(), expectedHiddenColumns);
+console.log('Annual tracker, sorted category lists, bill receipts, full payments and account management passed.');
